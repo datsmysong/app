@@ -1,12 +1,12 @@
 import { Link } from "expo-router";
-import { CaretRight } from "phosphor-react-native";
+import { CaretRight, type IconProps } from "phosphor-react-native";
 import React from "react";
 import { Pressable, StyleSheet } from "react-native";
 
 import { Text, View } from "../Themed";
 
 type CommonProps = {
-  icon: React.ReactElement;
+  icon: React.ReactElement<IconProps>;
   title: string;
   color?: string;
 };

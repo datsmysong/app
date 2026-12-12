@@ -127,7 +127,8 @@ const SoundCloudPlayer = forwardRef<
     }
   };
 
-  const resolveCurrentStateRef = useRef<(data: Response<any>) => void>();
+  const resolveCurrentStateRef =
+    useRef<(data: Response<any>) => void>(undefined);
 
   useEffect(() => {
     resolveCurrentStateRef.current = resolveCurrentState;

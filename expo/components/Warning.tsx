@@ -1,5 +1,6 @@
 import {
   CheckCircle,
+  type IconProps,
   Warning as WarningIcon,
   WarningCircle,
 } from "phosphor-react-native";
@@ -7,7 +8,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 type Variant = {
-  icon: React.ReactElement;
+  icon: React.ReactElement<IconProps>;
 };
 
 type Variants = {

@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import type { IconProps } from "phosphor-react-native";
 import React from "react";
 import {
   ActivityIndicator,
@@ -32,9 +33,9 @@ export type ButtonProps = {
   href?: string;
   disabled?: boolean;
   type?: "filled" | "outline";
-  icon?: React.ReactElement;
-  prependIcon?: React.ReactElement;
-  appendIcon?: React.ReactElement;
+  icon?: React.ReactElement<IconProps>;
+  prependIcon?: React.ReactElement<IconProps>;
+  appendIcon?: React.ReactElement<IconProps>;
   size?: "small" | "normal";
   color?: ButtonColor;
   block?: boolean;

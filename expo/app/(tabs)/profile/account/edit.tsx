@@ -34,7 +34,7 @@ export default function PersonalInfo() {
     saveImage: () => Promise<{
       error: string | null;
     }>;
-  }>();
+  }>(undefined);
 
   const scrollViewRef = useRef<ScrollView>(null);
 

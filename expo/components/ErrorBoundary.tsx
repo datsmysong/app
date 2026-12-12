@@ -3,7 +3,7 @@ import React from "react";
 import { RootErrorBoundary } from "./ErrorComponent/RootError";
 
 type ErrorBoundaryProps = {
-  fallback?: JSX.Element;
+  fallback?: React.JSX.Element;
   children: React.ReactNode;
 };
 

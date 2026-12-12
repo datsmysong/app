@@ -1,4 +1,5 @@
 import { NetworkSlash } from "phosphor-react-native";
+import type { JSX } from "react";
 import { StyleSheet } from "react-native";
 
 import { View, Text } from "../Themed";

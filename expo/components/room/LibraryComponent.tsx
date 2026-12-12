@@ -1,3 +1,4 @@
+import type { IconProps } from "phosphor-react-native";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -8,7 +9,7 @@ const LibraryComponent = ({
 }: {
   title: string;
   subtitle: string;
-  icon: React.ReactElement;
+  icon: React.ReactElement<IconProps>;
 }) => {
   icon = React.cloneElement(icon, { size: 24, color: "white" });
   return (
