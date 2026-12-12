@@ -52,8 +52,6 @@ jobs:
       - name: Run ESLint on backend/
         working-directory: backend/
         run: npx eslint .
-          --config .eslintrc.json
-          --ext .js,.jsx,.ts,.tsx
           --format @microsoft/eslint-formatter-sarif
           --output-file ../sarif/eslint-results-backend.sarif
         continue-on-error: true
