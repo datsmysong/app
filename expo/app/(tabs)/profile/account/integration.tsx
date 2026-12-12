@@ -5,7 +5,7 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 
 import Alert from "../../../../components/Alert";
-import { Text, View } from "../../../../components/Themed";
+import { View } from "../../../../components/Themed";
 import Button from "../../../../components/ui/Button";
 import Chip from "../../../../components/ui/Chip";
 import { Subtitle } from "../../../../components/ui/typography/Paragraphs";
@@ -216,28 +216,9 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
   },
 
-  tag: {
-    borderRadius: 16,
-    textAlign: "center",
-    fontFamily: "Outfit-Medium",
-    fontSize: 16,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-
-  trueTag: {
-    backgroundColor: "#D2F9E0",
-    color: "#13863C",
-    gap: 8,
-  },
-
-  falseTag: {
-    backgroundColor: "#F9D2D2",
-    color: "#D71E1E",
-  },
-
   tags: {
     flexDirection: "row",
     flexWrap: "wrap",
+    gap: 8,
   },
 });
