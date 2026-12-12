@@ -8,7 +8,6 @@ import {
   ServerToClientEvents,
 } from "commons/socket.io-types";
 import { config } from "dotenv";
-import fastifySocketIO from "fastify-socket.io";
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
 import AuthCallbackBindSpotifyGET from "./route/AuthCallbackBindSpotifyGET";
@@ -60,8 +59,10 @@ Sentry.init({
 import fastify from "fastify";
 
 export const server = fastify({
-  ignoreTrailingSlash: true,
-  ignoreDuplicateSlashes: true,
+  routerOptions: {
+    ignoreTrailingSlash: true,
+    ignoreDuplicateSlashes: true,
+  },
   logger: {
     transport: {
       target: "pino-pretty",
@@ -130,12 +131,23 @@ export const spotify = SpotifyApi.withClientCredentials(
   process.env.SPOTIFY_CLIENT_ID,
   process.env.SPOTIFY_CLIENT_SECRET
 );
-server.register(fastifySocketIO, {
-  cors: {
-    origin: corsOrigin(),
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
+server.decorate(
+  "io",
+  new Server<ClientToServerEvents, ServerToClientEvents>(server.server, {
+    cors: {
+      origin: corsOrigin(),
+      methods: ["GET", "POST"],
+      credentials: true,
+    },
+  })
+);
+server.addHook("preClose", (done) => {
+  server.io.local.disconnectSockets(true);
+  done();
+});
+server.addHook("onClose", (instance, done) => {
+  instance.io.close();
+  done();
 });
 server.register(fastifyCookie, {
   secret: cookieSecret,

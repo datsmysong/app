@@ -90,7 +90,7 @@ export default async function AuthCallbackGET(
     });
 
     if (error) {
-      request.log.error("Upsert impossible, ", error);
+      request.log.error(error, "Upsert impossible");
       return response.code(500).send({ error: "Server error." });
     }
   }

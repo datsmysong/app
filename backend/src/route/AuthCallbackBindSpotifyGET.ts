@@ -10,7 +10,7 @@ export default async function AuthCallbackBindSpotifyGET(
   request: FastifyRequest,
   response: FastifyReply
 ) {
-  const directUri = request.hostname;
+  const directUri = request.host;
   const baseUrl = getApiUrl(directUri);
 
   const supabaseUrl = process.env.SUPABASE_URL;
@@ -90,7 +90,7 @@ export default async function AuthCallbackBindSpotifyGET(
   });
 
   if (error) {
-    request.log.error("Upsert impossible, ", error);
+    request.log.error(error, "Upsert impossible");
     return response.code(500).send({ error: "Server error." + error.message });
   }
   return response.type("text/html").send("<script>window.close();</script>");
