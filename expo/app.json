@@ -39,7 +39,8 @@
           "organization": "datsmysong",
           "project": "app"
         }
-      ]
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
