@@ -1,3 +1,4 @@
+import { House } from "phosphor-react-native";
 import { ScrollView } from "react-native";
 
 import { Text } from "../../components/Themed";
@@ -7,9 +8,9 @@ const propOptions: Partial<Record<keyof ButtonProps, any[]>> = {
   type: ["filled", "outline"],
   size: ["small", "normal"],
   block: [true, false],
-  icon: ["home", null],
-  prependIcon: ["home", null],
-  appendIcon: ["home", null],
+  icon: [<House key="icon" />, null],
+  prependIcon: [<House key="prependIcon" />, null],
+  appendIcon: [<House key="appendIcon" />, null],
   color: ["primary", "success", "danger"],
   loading: [false, true],
 };
