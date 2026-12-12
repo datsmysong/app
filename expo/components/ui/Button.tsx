@@ -102,7 +102,10 @@ const Button: React.FC<ButtonProps> = ({
     block && styles.block,
   ];
 
-  const pressableStyle = (state: PressableStateCallbackType) => [
+  // react-native-web adds `hovered`, which React Native's types do not declare.
+  const pressableStyle = (
+    state: PressableStateCallbackType & { hovered?: boolean }
+  ) => [
     buttonStyles,
     state.hovered && styles.hovered,
     state.pressed && styles.pressed,
