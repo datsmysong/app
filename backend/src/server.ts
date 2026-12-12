@@ -25,7 +25,7 @@ import RecentMusicsGET from "./route/RecentMusicsGET";
 import onRoomWSConnection from "./socketio/RoomIO";
 import * as Sentry from "@sentry/node";
 
-config({ path: ".env.local" });
+config({ path: ".env.local", quiet: true });
 
 /**
  * If we set the CORS origin to ["*"], it tells the client that all origins are accepted

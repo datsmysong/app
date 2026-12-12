@@ -20,7 +20,7 @@
     "@spotify/web-api-ts-sdk": "^1.2.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
-    "dotenv": "^16.6.1",
+    "dotenv": "^18.0.10",
     "fastify": "^5.12.9",
     "pino-pretty": "^11.3.0",
     "socket.io": "^4.8.4",
