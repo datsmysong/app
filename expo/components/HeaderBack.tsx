@@ -19,7 +19,7 @@ export default function HeaderBack() {
       }}
       href="/(tabs)/rooms"
     >
-      <CaretLeft size={24} color={Colors.light.gray} />
+      <CaretLeft size={24} color={Colors.light.secondaryText} />
       <Subtitle>Retour</Subtitle>
     </Link>
   );

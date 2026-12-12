@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontFamily: Font.Outfit.Regular,
     fontSize: 16,
-    color: Colors.light.gray,
+    color: Colors.light.secondaryText,
   },
   mediumSubtitle: {
     fontSize: 18,
