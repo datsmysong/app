@@ -2,6 +2,7 @@ import { Redirect, Tabs, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { HouseLine, MusicNote, User, Users } from "phosphor-react-native";
 import { ReactNode, useEffect, useState } from "react";
+import type { ColorValue } from "react-native";
 
 import { HomeTabHeader } from ".";
 import ApplicationLoadingScreen from "../../components/ApplicationLoadingScreen";
@@ -15,7 +16,7 @@ import { useUserFullProfile } from "../../lib/userProfile";
 WebBrowser.maybeCompleteAuthSession();
 
 function TabBarLabel(props: {
-  color: string;
+  color: ColorValue;
   focused: boolean;
   children: ReactNode;
 }) {
@@ -108,7 +109,7 @@ export default function TabLayout() {
           tabBarLabel: (props) => <TabBarLabel {...props} />,
           tabBarIcon: ({ color, focused }) => (
             <HouseLine
-              color={color}
+              color={color as string}
               size={32}
               weight={focused ? "fill" : "regular"}
             />
@@ -123,7 +124,7 @@ export default function TabLayout() {
           tabBarLabel: (props) => <TabBarLabel {...props} />,
           tabBarIcon: ({ color, focused }) => (
             <MusicNote
-              color={color}
+              color={color as string}
               size={32}
               weight={focused ? "fill" : "regular"}
             />
@@ -138,7 +139,7 @@ export default function TabLayout() {
           header: () => <FriendHeader />,
           tabBarIcon: ({ color, focused }) => (
             <Users
-              color={color}
+              color={color as string}
               size={32}
               weight={focused ? "fill" : "regular"}
             />
@@ -153,7 +154,7 @@ export default function TabLayout() {
           tabBarLabel: (props) => <TabBarLabel {...props} />,
           tabBarIcon: ({ color, focused }) => (
             <User
-              color={color}
+              color={color as string}
               size={32}
               weight={focused ? "fill" : "regular"}
             />
