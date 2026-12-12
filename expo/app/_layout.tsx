@@ -124,6 +124,10 @@ function RootLayoutNav() {
                   name="ask-name"
                   options={{ header: () => <AccountHeader /> }}
                 />
+                <Stack.Screen
+                  name="join/[roomCode]"
+                  options={{ title: "Rejoindre une salle" }}
+                />
               </Stack>
             </MenuProvider>
           </SafeAreaProvider>
