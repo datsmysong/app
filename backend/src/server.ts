@@ -53,6 +53,25 @@ Sentry.init({
   environment: process.env.NODE_ENV,
   enabled: process.env.NODE_ENV === "production",
   debug: process.env.NODE_ENV === "development",
+  // Before v11 the SDK attached no stack trace to captured messages.
+  attachStacktrace: false,
+  // v11 collects cookies, request bodies and user IPs unless told otherwise.
+  // Session cookies and request bodies must not leave the server, so this
+  // keeps the restrictive baseline the v11 migration guide documents.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+      response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    },
+    httpBodies: [],
+    urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    graphQL: { document: false, variables: false },
+  },
 });
 
 // (!) This import should be done after the Sentry.init call
@@ -69,8 +88,6 @@ export const server = fastify({
     },
   },
 });
-
-Sentry.setupFastifyErrorHandler(server);
 
 if (!process.env.SUPABASE_URL || !process.env.SERVICE_ROLE) {
   throw new Error(
