@@ -1,12 +1,12 @@
 import { Redirect, Tabs, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { HouseLine, MusicNote, User, Users } from "phosphor-react-native";
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 
 import { HomeTabHeader } from ".";
 import ApplicationLoadingScreen from "../../components/ApplicationLoadingScreen";
-import { Text } from "../../components/Tamed";
 import FriendHeader from "../../components/headers/FriendHeader";
+import { BigSubtitle } from "../../components/ui/typography/Paragraphs";
 import Colors from "../../constants/Colors";
 import { supabase } from "../../lib/supabase";
 import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
@@ -17,10 +17,10 @@ WebBrowser.maybeCompleteAuthSession();
 function TabBarLabel(props: {
   color: string;
   focused: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <Text
+    <BigSubtitle
       style={{
         color: props.color,
         fontSize: 20,
@@ -28,7 +28,7 @@ function TabBarLabel(props: {
       }}
     >
       {props.children}
-    </Text>
+    </BigSubtitle>
   );
 }
 export default function TabLayout() {

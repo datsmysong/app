@@ -5,9 +5,9 @@ import Avatar from "./Avatar";
 import Colors from "../../constants/Colors";
 import Font from "../../constants/Font";
 import { useUserFullProfile } from "../../lib/userProfile";
-import Button from "../Button";
 import { Text } from "../Themed";
-import H1 from "../text/H1";
+import Button from "../ui/Button";
+import { H1 } from "../ui/typography/Titles";
 
 export const ProfileHeader = () => {
   const profile = useUserFullProfile();
@@ -76,6 +76,6 @@ const profileStyles = StyleSheet.create({
   nickname: {
     fontSize: 14,
     fontFamily: Font.Outfit.Regular,
-    color: Colors.light.gray,
+    color: Colors.light.secondaryText,
   },
 });
