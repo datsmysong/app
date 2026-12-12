@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { ArrowRight, CaretRight } from "phosphor-react-native";
+import { CaretRight } from "phosphor-react-native";
 import { StyleSheet } from "react-native";
 
 import { Text, View } from "./Themed";
