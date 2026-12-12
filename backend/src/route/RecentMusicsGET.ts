@@ -2,6 +2,8 @@ import { FastifyRequest, FastifyReply } from "fastify";
 import createClient from "../lib/supabase";
 import { getUserProfileFromRequest } from "../lib/auth-utils";
 import { getMusicPlatform } from "../RoomStorage";
+import MusicPlatform from "../musicplatform/MusicPlatform";
+import TrackMetadata from "../musicplatform/TrackMetadata";
 import { Response } from "commons/socket.io-types";
 import { JSONTrack } from "commons/backend-types";
 
@@ -61,7 +63,7 @@ async function getRecentMusicsAddedBy(
 
     if (musicPlatform == null) return null;
 
-    const jsonTrack = await musicPlatform.getJsonTrack(addedMusic.music_id);
+    const jsonTrack = await getTrackFromUrl(musicPlatform, addedMusic.music_id);
     console.log(`Found track: ${JSON.stringify(jsonTrack)}`);
 
     return jsonTrack;
@@ -71,4 +73,15 @@ async function getRecentMusicsAddedBy(
   const filteredTracks = tracks.filter((track) => track != null) as JSONTrack[];
 
   return { data: filteredTracks, error };
+}
+
+/** History rows store the track's URL, while platforms look tracks up by id */
+async function getTrackFromUrl(
+  musicPlatform: MusicPlatform,
+  trackUrl: string
+): Promise<JSONTrack | null> {
+  if (!URL.canParse(trackUrl)) return null;
+
+  const track = TrackMetadata.createFromURL(musicPlatform, new URL(trackUrl));
+  return track ? await track.toJSON() : null;
 }
