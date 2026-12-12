@@ -1,5 +1,6 @@
 import { Stack, useRouter } from "expo-router";
-import ArrowSquareOut from "phosphor-react-native/src/icons/ArrowSquareOut";
+import ArrowLeft from "phosphor-react-native/src/icons/ArrowLeft";
+import House from "phosphor-react-native/src/icons/House";
 import LinkBreak from "phosphor-react-native/src/icons/LinkBreak";
 import { ScrollView, View } from "react-native";
 
@@ -9,9 +10,10 @@ import { H1 } from "../components/ui/typography/Titles";
 
 export default function NotFoundScreen() {
   const expoRouter = useRouter();
+  const canGoBack = expoRouter.canGoBack();
 
   const goBack = () => {
-    if (expoRouter.canGoBack()) {
+    if (canGoBack) {
       expoRouter.back();
     } else {
       expoRouter.replace("/");
@@ -20,7 +22,7 @@ export default function NotFoundScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Oops!" }} />
+      <Stack.Screen options={{ title: "Page introuvable" }} />
       <ScrollView
         contentContainerStyle={{
           flex: 1,
@@ -38,9 +40,12 @@ export default function NotFoundScreen() {
             supprimée.
           </Subtitle>
         </View>
-        <Button onPress={goBack} block appendIcon={<ArrowSquareOut />}>
-          {expoRouter.canGoBack() && "Retourner à la page précédente"}
-          {!expoRouter.canGoBack() && "Retourner à la page d'accueil"}
+        <Button
+          onPress={goBack}
+          block
+          prependIcon={canGoBack ? <ArrowLeft /> : <House />}
+        >
+          {canGoBack ? "Revenir en arrière" : "Revenir à l'accueil"}
         </Button>
       </ScrollView>
     </>
