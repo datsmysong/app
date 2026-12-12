@@ -76,6 +76,6 @@ const profileStyles = StyleSheet.create({
   nickname: {
     fontSize: 14,
     fontFamily: Font.Outfit.Regular,
-    color: Colors.light.gray,
+    color: Colors.light.secondaryText,
   },
 });

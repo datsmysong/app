@@ -3,6 +3,7 @@ import { CaretRight } from "phosphor-react-native";
 import { StyleSheet } from "react-native";
 
 import { Text, View } from "./Themed";
+import Colors from "../constants/Colors";
 
 interface RoomHistoryInfoCardProps {
   createdAt: string;
@@ -59,6 +60,6 @@ const styles = StyleSheet.create({
   roomInfo: {
     fontFamily: "Outfit-Regular",
     fontSize: 14,
-    color: "#C3C3C3",
+    color: Colors.light.secondaryText,
   },
 });
