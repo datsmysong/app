@@ -35,7 +35,6 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 9999,
     backgroundColor: Colors.light.black,
-    color: Colors.light.lightGray,
   },
   chipText: {
     fontSize: 16,
