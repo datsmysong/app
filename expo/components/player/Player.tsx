@@ -119,7 +119,7 @@ const Player: React.FC<PlayerProps> = ({ state, isHost, children }) => {
       {!state && (
         <Text
           style={{
-            fontFamily: Font.Outfit.ExtraLight,
+            fontFamily: Font.Outfit.Regular,
             fontSize: 16,
           }}
         >
