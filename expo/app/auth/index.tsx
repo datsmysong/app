@@ -29,7 +29,7 @@ export default function Onboarding() {
           href="/auth/login"
           block
         >
-          Rejoindre avec une adresse email
+          Rejoindre avec l'email
         </Button>
       </View>
     </View>
