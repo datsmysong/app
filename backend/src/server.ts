@@ -52,6 +52,7 @@ Sentry.init({
   // We recommend adjusting this value in production
   tracesSampleRate: 1.0,
   environment: process.env.NODE_ENV,
+  enabled: process.env.NODE_ENV === "production",
   debug: process.env.NODE_ENV === "development",
 });
 
