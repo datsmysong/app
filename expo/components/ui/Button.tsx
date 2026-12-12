@@ -102,8 +102,12 @@ const Button: React.FC<ButtonProps> = ({
       !icon &&
       (isSmall ? styles.smallPadding : styles.normalPadding),
     isFilled
-      ? { backgroundColor: buttonColor }
-      : { ...styles.outline, borderColor: buttonColor },
+      ? {
+          ...styles.border,
+          backgroundColor: buttonColor,
+          borderColor: buttonColor,
+        }
+      : { ...styles.border, borderColor: buttonColor },
     disabled && styles.disabled,
     block && styles.block,
   ];
@@ -237,7 +241,8 @@ const styles = StyleSheet.create({
     paddingRight: 16,
     paddingVertical: 15,
   },
-  outline: {
+  // Filled buttons get a border too, so both types share one height.
+  border: {
     borderWidth: 2,
   },
   // The icon sits on the text baseline; a zero line height keeps its
