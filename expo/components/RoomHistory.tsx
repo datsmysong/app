@@ -92,8 +92,7 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
           <View>
             <View style={{ gap: 12 }}>
               <H2>
-                Historique des musiques ({processedRoom.playedSongs.length + ""}
-                )
+                Historique des musiques ({processedRoom.playedSongs.length})
               </H2>
               {processedRoom.playedSongs.map((song) => {
                 return <InactiveMusic key={song.position} music={song} />;
@@ -101,7 +100,7 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
             </View>
           </View>
           <View>
-            <H2>Participants ({processedRoom.participants.length + ""})</H2>
+            <H2>Participants ({processedRoom.participants.length})</H2>
             <FlatList
               data={processedRoom.participants}
               horizontal

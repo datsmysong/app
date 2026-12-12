@@ -1,7 +1,7 @@
 import { Redirect, Tabs, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { HouseLine, MusicNote, User, Users } from "phosphor-react-native";
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 
 import { HomeTabHeader } from ".";
 import ApplicationLoadingScreen from "../../components/ApplicationLoadingScreen";
@@ -17,7 +17,7 @@ WebBrowser.maybeCompleteAuthSession();
 function TabBarLabel(props: {
   color: string;
   focused: boolean;
-  children: string | string[];
+  children: ReactNode;
 }) {
   return (
     <BigSubtitle
