@@ -146,7 +146,7 @@ export default function ProfileIntegration() {
                   color="danger"
                   block
                 >
-                  Déconnecter mon compte
+                  Déconnecter
                 </Button>
               ) : (
                 <Button
