@@ -80,7 +80,7 @@ export default function InvitationModal() {
         </View>
       </View>
       <Button block href={`/rooms/${id}`} prependIcon={<ArrowRight />}>
-        Retour à la salle d'écoute
+        Retour à la salle
       </Button>
     </View>
   );
