@@ -13,31 +13,31 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@fastify/cookie": "^9.3.1",
+    "@fastify/cookie": "^9.4.0",
     "@fastify/cors": "^9.0.1",
     "@fastify/rate-limit": "^9.1.0",
-    "@sentry/node": "^8.0.0-rc.2",
+    "@sentry/node": "^8.55.2",
     "@spotify/web-api-ts-sdk": "^1.2.0",
     "@supabase/ssr": "^0.3.0",
     "@supabase/supabase-js": "^2.43.1",
-    "dotenv": "^16.4.5",
-    "fastify": "^4.27.0",
-    "fastify-socket.io": "^5.0.0",
-    "pino-pretty": "^11.0.0",
-    "socket.io": "^4.7.5",
+    "dotenv": "^16.6.1",
+    "fastify": "^4.29.1",
+    "fastify-socket.io": "^5.1.0",
+    "pino-pretty": "^11.3.0",
+    "socket.io": "^4.8.4",
     "soundcloud.ts": "^0.5.2"
   },
   "devDependencies": {
     "@microsoft/eslint-formatter-sarif": "^3.1.0",
     "@sentry/cli": "^2.58.6",
     "@types/node": "^26.6.12",
-    "@typescript-eslint/eslint-plugin": "^6.4.0",
-    "@typescript-eslint/parser": "^6.4.0",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
     "cross-env": "^7.0.3",
-    "eslint": "^8.56.0",
-    "nodemon": "^3.1.0",
+    "eslint": "^8.57.1",
+    "nodemon": "^3.1.14",
     "ts-node": "^10.9.2",
-    "typescript": "^5.4.5"
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=26"
