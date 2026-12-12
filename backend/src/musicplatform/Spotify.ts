@@ -1,9 +1,10 @@
-import { Artist, Track } from "@spotify/web-api-ts-sdk";
+import { Track } from "@spotify/web-api-ts-sdk";
 import { JSONTrack } from "commons/backend-types";
 import { spotify } from "../server";
 import MusicPlatform from "./MusicPlatform";
 import { Remote } from "./remotes/Remote";
 import SpotifyRemote from "./remotes/SpotifyRemote";
+import spotifyTrackToJSON from "./spotifyTrackToJSON";
 import Room from "../socketio/Room";
 import { Response } from "commons/socket.io-types";
 
@@ -26,34 +27,7 @@ export default class Spotify extends MusicPlatform {
   }
 
   toJSON(data: Track): JSONTrack | null {
-    const image = data.album.images.reduce((acc, current) => {
-      return current.width < acc.width && current.width >= 46 ? current : acc;
-    });
-
-    try {
-      const externalUrls = new URL(data.external_urls.spotify).toString();
-      // Sometimes artwork is null, but we can return a track without artwork
-      const imgUrl = image.url ? new URL(image.url).toString() : "";
-
-      const genres = (data.artists.at(0) as Artist).genres;
-
-      return {
-        url: externalUrls,
-        title: data.name,
-        duration: data.duration_ms,
-        artistsName: data.artists.reduce(
-          (acc, current) => (acc ? `${acc}, ` : "") + current.name,
-          ""
-        ),
-        albumName: data.album.name,
-        imgUrl,
-        genres: genres ? genres : [],
-        id: data.uri,
-      };
-    } catch (e) {
-      console.error("Impossible to convert Spotify track to JSONTrack ", e);
-      return null;
-    }
+    return spotifyTrackToJSON(data);
   }
 
   isClientSide(): boolean {
