@@ -49,6 +49,7 @@ const styles = StyleSheet.create({
 
   infos: {
     flexDirection: "column",
+    flexShrink: 1,
     gap: 4,
   },
 
