@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json && npm run sentry:sourcemaps",
     "postinstall": "npm link ../commons",
     "sentry:sourcemaps": "echo WIP && exit 0",
-    "sentry:sourcemaps2": "echo $SENTRY_AUTH_TOKEN | cut -c 1-15 && sentry-cli sourcemaps inject --org datsmysong --project backend ./build && sentry-cli sourcemaps upload --org datsmysong --project backend ./build"
+    "sentry:sourcemaps2": "echo $SENTRY_AUTH_TOKEN | cut -c 1-15 && sentry sourcemap inject --org datsmysong --project backend ./build && sentry sourcemap upload --org datsmysong --project backend ./build"
   },
   "author": "",
   "license": "ISC",
@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@microsoft/eslint-formatter-sarif": "^3.1.0",
-    "@sentry/cli": "^2.58.6",
+    "@sentry/cli": "^4.8.0",
     "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^6.21.0",
     "@typescript-eslint/parser": "^6.21.0",
