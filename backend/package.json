@@ -24,7 +24,7 @@
     "fastify": "^5.12.9",
     "pino-pretty": "^11.3.0",
     "socket.io": "^4.8.4",
-    "soundcloud.ts": "^0.5.2"
+    "soundcloud.ts": "^0.7.4"
   },
   "devDependencies": {
     "@microsoft/eslint-formatter-sarif": "^3.1.0",
