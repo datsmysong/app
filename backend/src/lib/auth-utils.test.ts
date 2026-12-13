@@ -183,3 +183,26 @@ test("rejected tokens", async (t) => {
     assert.equal((await authenticate("valid", "guesser")).profileId, "profile");
   });
 });
+
+test("parallel guesses cannot outrun the rejected-token limit", async () => {
+  let providerCalls = 0;
+  const authenticate = limitRejectedTokens(
+    async () => {
+      providerCalls++;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      throw new AuthenticationError();
+    },
+    { max: 3, windowMs: 60_000 }
+  );
+
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 20 }, () => authenticate("forged", "guesser"))
+  );
+
+  assert.equal(providerCalls, 3);
+  const refusals = outcomes.map((outcome) =>
+    outcome.status === "rejected" ? outcome.reason.constructor : null
+  );
+  assert.equal(refusals.filter((error) => error === AuthenticationError).length, 3);
+  assert.equal(refusals.filter((error) => error === TooManyRequestsError).length, 17);
+});

@@ -52,7 +52,9 @@ export type GuardedAuthenticator = (
 /**
  * Every request with a token costs a call to the auth provider, so a visitor
  * guessing tokens is cut off after `max` rejections per window, while signed-in
- * people sharing their address are not.
+ * people sharing their address are not. A call still waiting for the provider
+ * holds a slot too, so a burst of parallel guesses cannot all get through
+ * before the first rejection is counted.
  */
 export function limitRejectedTokens(
   authenticate: Authenticator,
@@ -68,13 +70,22 @@ export function limitRejectedTokens(
     }
     return rejections;
   };
+  const pending = new Map<string, number>();
+  const addPending = (visitor: string, change: 1 | -1) => {
+    const count = (pending.get(visitor) ?? 0) + change;
+    if (count === 0) pending.delete(visitor);
+    else pending.set(visitor, count);
+  };
 
   return async (accessToken, visitor) => {
     if (!accessToken) throw new AuthenticationError();
-    if ((currentWindow().get(visitor) ?? 0) >= max) {
+    const used =
+      (currentWindow().get(visitor) ?? 0) + (pending.get(visitor) ?? 0);
+    if (used >= max) {
       const retryAfterMs = windowStart + windowMs - now();
-      throw new TooManyRequestsError(Math.ceil(retryAfterMs / 1000));
+      throw new TooManyRequestsError(Math.max(1, Math.ceil(retryAfterMs / 1000)));
     }
+    addPending(visitor, 1);
     try {
       return await authenticate(accessToken);
     } catch (error) {
@@ -83,6 +94,8 @@ export function limitRejectedTokens(
         window.set(visitor, (window.get(visitor) ?? 0) + 1);
       }
       throw error;
+    } finally {
+      addPending(visitor, -1);
     }
   };
 }
