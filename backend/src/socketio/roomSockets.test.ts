@@ -219,6 +219,26 @@ test("a member's repeated votes count once, whatever id they claim", async (t) =
   assert.deepEqual((await update).queue[0].votes, [ids.bob]);
 });
 
+test("votes to skip a track last until another track plays", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+
+  member.emit("queue:voteSkip", -1);
+  await nextEvent(member, "queue:update");
+  const playing = (await server.remote.getPlaybackState()).data;
+  assert.ok(playing);
+  room.setPlaybackState(playing);
+  assert.deepEqual(room.toJSON().voteSkipActualTrack, [ids.bob]);
+  room.setPlaybackState({ ...playing, currentTime: 5000 });
+  assert.deepEqual(room.toJSON().voteSkipActualTrack, [ids.bob]);
+  room.setPlaybackState({ ...playing, url: trackUrl("next") });
+  assert.deepEqual(room.toJSON().voteSkipActualTrack, []);
+});
+
 test("enough votes skip the playing track", async (t) => {
   const server = await liveRoomServer();
   t.after(server.close);

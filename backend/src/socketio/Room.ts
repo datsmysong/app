@@ -272,9 +272,15 @@ export default class Room {
     return this.history;
   }
 
-  /** A new track clears the votes to skip the previous one. */
+  /**
+   * Another track clears the votes to skip the one before. Votes cast before
+   * the server first learned what plays are kept: they were for that track.
+   */
   setPlaybackState(newPlaybackState: PlayingJSONTrack | null) {
-    if (newPlaybackState?.url !== this.playbackState?.url) {
+    if (
+      this.playbackState !== null &&
+      newPlaybackState?.url !== this.playbackState.url
+    ) {
       this.votesToSkipPlayingTrack.clear();
     }
     this.previousPlaybackState = this.playbackState;
