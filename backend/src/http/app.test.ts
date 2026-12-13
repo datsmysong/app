@@ -250,18 +250,12 @@ test("sign-in routes that answer JSON or redirect allow no script", async () => 
   for (const request of [
     { method: "POST", url: "/auth/register", payload: {} },
     { method: "GET", url: "/auth/callback" },
+    { method: "GET", url: "/auth/callback/bind/spotify" },
+    { method: "GET", url: "/" },
   ] as const) {
     const { headers } = await app.inject(request);
     const policy = String(headers["content-security-policy"]);
     assert.match(policy, /default-src 'none'/, request.url);
     assert.doesNotMatch(policy, /script-src/, request.url);
-  }
-});
-
-test("every OAuth page that closes its popup may run its inline script", async () => {
-  const { app } = testApp();
-  for (const url of ["/", "/auth/callback/bind/spotify"]) {
-    const { headers } = await app.inject({ url });
-    assert.match(String(headers["content-security-policy"]), /script-src 'unsafe-inline'/, url);
   }
 });

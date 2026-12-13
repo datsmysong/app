@@ -20,20 +20,26 @@ import {
   limitRejectedTokens,
   type Authenticator,
 } from "./lib/auth-utils";
+import { createAccountLinks, type AccountLinks } from "./lib/accountLinks";
 import { isTrustedProxy } from "./lib/clientIp";
 import { HttpError, TooManyRequestsError } from "./lib/errors";
 import {
   apiHelmet,
   rejectedTokenLimit,
-  signInPageOptions,
   userRateLimit,
   visitorRateLimit,
 } from "./lib/security";
 import type { LiveRooms } from "./lib/liveRooms";
 import type { Store } from "./lib/store";
 import type { FindTrack } from "./lib/tracks";
-import AuthCallbackBindSpotifyGET from "./route/AuthCallbackBindSpotifyGET";
-import AuthCallbackSoundcloudGET from "./route/AuthCallbackSoundcloudGET";
+import {
+  AuthLinkCallbackGET,
+  AuthLinkCompletePOST,
+  AuthLinkStartPOST,
+  linkCallbackOptions,
+  linkCompleteSchema,
+  linkStartSchema,
+} from "./route/AuthLink";
 import BoundServicesGET from "./route/BoundServicesGET";
 import RecentMusicsGET from "./route/RecentMusicsGET";
 import RoomConfigurationUpdatePOST, {
@@ -54,6 +60,8 @@ export interface AppDependencies {
   findTrack: FindTrack;
   corsOrigins: (string | boolean)[];
   cookieSecret: string;
+  /** Account links in progress; tests pass their own to control time. */
+  accountLinks?: AccountLinks;
   logger?: FastifyServerOptions["logger"];
 }
 
@@ -74,6 +82,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.decorate("store", deps.store);
   app.decorate("liveRooms", deps.liveRooms);
   app.decorate("findTrack", deps.findTrack);
+  app.decorate("accountLinks", deps.accountLinks ?? createAccountLinks());
   app.decorateRequest("verifiedUser", null);
   app.decorate(
     "io",
@@ -123,13 +132,13 @@ function publicRoutes(app: FastifyInstance, _: unknown, done: () => void) {
   app.get("/health", (_request, reply) => reply.send({ status: "ok" }));
   app.get("/streaming-services", StreamingServicesGET);
 
-  // Reached by browser redirects, so they authenticate with the session cookie.
-  // SoundCloud only redirects to the root.
-  app.get("/", signInPageOptions, AuthCallbackSoundcloudGET);
+  // Providers redirect the browser here, without a bearer token: the link's
+  // state says whose account it is. SoundCloud only redirects to the root.
+  app.get("/", linkCallbackOptions, AuthLinkCallbackGET("soundcloud"));
   app.get(
     "/auth/callback/bind/spotify",
-    signInPageOptions,
-    AuthCallbackBindSpotifyGET
+    linkCallbackOptions,
+    AuthLinkCallbackGET("spotify")
   );
   app.register(authRoutes, { prefix: "/auth" });
   done();
@@ -165,6 +174,16 @@ function signedInRoutes(app: FastifyInstance, _: unknown, done: () => void) {
     UnbindServicePOST
   );
   app.get("/recent-musics", RecentMusicsGET);
+  app.post(
+    "/auth/link/:service/start",
+    { schema: linkStartSchema },
+    AuthLinkStartPOST
+  );
+  app.post(
+    "/auth/link/complete",
+    { schema: linkCompleteSchema },
+    AuthLinkCompletePOST
+  );
 
   app.post("/rooms/create", { schema: createRoomSchema }, RoomPOST);
   const room = { schema: { params: roomParamsSchema } };
