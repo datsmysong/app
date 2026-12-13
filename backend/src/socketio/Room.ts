@@ -12,7 +12,7 @@ import RoomStorage from "../RoomStorage";
 import MusicPlatform from "../musicplatform/MusicPlatform";
 import TrackFactory from "../musicplatform/TrackFactory";
 import { QueueableRemote, Remote } from "../musicplatform/remotes/Remote";
-import { adminSupabase } from "../server";
+import { adminSupabase } from "../lib/clients";
 import { RoomWithConfigDatabase } from "./RoomDatabase";
 
 export type TypedSocket = Socket<ClientToServerEvents, ServerToClientEvents>;

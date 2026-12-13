@@ -1,7 +1,7 @@
 import { PostgrestError } from "@supabase/supabase-js";
 import { BoundService } from "commons/database-types-utils";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { adminSupabase } from "../server";
+import { adminSupabase } from "../lib/clients";
 import { StreamingService } from "./AuthCallbackGET";
 import { getCurrentUser } from "../lib/auth-utils";
 import { getApiUrl } from "../lib/apiUrl";

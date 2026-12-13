@@ -1,15 +1,17 @@
+import { config } from "dotenv";
+
+// Before any import that reads the environment.
+config({ path: ".env.local", quiet: true });
+
 import fastifyCookie, { FastifyCookieOptions } from "@fastify/cookie";
 import fastifyCors from "@fastify/cors";
-import { SpotifyApi } from "@spotify/web-api-ts-sdk";
-import { createClient } from "@supabase/supabase-js";
-import { Database } from "commons/database-types";
 import {
   ClientToServerEvents,
   ServerToClientEvents,
 } from "commons/socket.io-types";
-import { config } from "dotenv";
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
+import { adminSupabase, spotify } from "./lib/clients";
 import AuthCallbackBindSpotifyGET from "./route/AuthCallbackBindSpotifyGET";
 import AuthCallbackSoundcloudGET from "./route/AuthCallbackSoundcloudGET";
 import BoundServicesGET from "./route/BoundServicesGET";
@@ -24,8 +26,6 @@ import UnbindServicePOST from "./route/UnbindServicePOST";
 import RecentMusicsGET from "./route/RecentMusicsGET";
 import onRoomWSConnection from "./socketio/RoomIO";
 import * as Sentry from "@sentry/node";
-
-config({ path: ".env.local", quiet: true });
 
 /**
  * If we set the CORS origin to ["*"], it tells the client that all origins are accepted
@@ -86,6 +86,9 @@ Sentry.init({
   },
 });
 
+// Routes and sockets still import the clients from here.
+export { adminSupabase, spotify };
+
 // (!) This import should be done after the Sentry.init call
 import fastify from "fastify";
 
@@ -100,12 +103,6 @@ export const server = fastify({
     },
   },
 });
-
-if (!process.env.SUPABASE_URL || !process.env.SERVICE_ROLE) {
-  throw new Error(
-    "Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE environment variable"
-  );
-}
 
 if (!process.env.FRONTEND_URL) {
   throw new Error(
@@ -147,19 +144,6 @@ if (!cookieSecret) {
   );
 }
 
-export const adminSupabase = createClient<Database>(
-  process.env.SUPABASE_URL,
-  process.env.SERVICE_ROLE
-);
-
-if (!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET) {
-  throw new Error("Missing Spotify credentials");
-}
-
-export const spotify = SpotifyApi.withClientCredentials(
-  process.env.SPOTIFY_CLIENT_ID,
-  process.env.SPOTIFY_CLIENT_SECRET
-);
 server.decorate(
   "io",
   new Server<ClientToServerEvents, ServerToClientEvents>(server.server, {

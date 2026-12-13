@@ -4,7 +4,7 @@ import { QueueableRemote, Remote } from "./Remote";
 import Room from "../../socketio/Room";
 import { Response } from "commons/socket.io-types";
 import { STREAMING_SERVICES, getMusicPlatform } from "../../RoomStorage";
-import { adminSupabase } from "../../server";
+import { adminSupabase } from "../../lib/clients";
 import MusicPlatform from "../MusicPlatform";
 import Spotify from "../Spotify";
 

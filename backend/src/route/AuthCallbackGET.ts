@@ -2,7 +2,7 @@ import { PostgrestError } from "@supabase/supabase-js";
 import { BoundService } from "commons/database-types-utils";
 import { FastifyReply, FastifyRequest } from "fastify";
 import createClient from "../lib/supabase";
-import { adminSupabase } from "../server";
+import { adminSupabase } from "../lib/clients";
 
 export class StreamingService {
   static readonly Spotify = new StreamingService(

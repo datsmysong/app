@@ -1,4 +1,4 @@
-import { adminSupabase } from "../server";
+import { adminSupabase } from "./clients";
 
 export default async function BoundService(
   accessToken: string,

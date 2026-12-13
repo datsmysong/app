@@ -1,5 +1,5 @@
 import { QueryData } from "@supabase/supabase-js";
-import { adminSupabase } from "../server";
+import { adminSupabase } from "../lib/clients";
 
 // Only their types are used: building a query sends nothing.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
