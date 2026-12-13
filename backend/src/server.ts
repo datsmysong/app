@@ -1,5 +1,4 @@
 import * as Sentry from "@sentry/node";
-import { RoomJSON } from "commons/backend-types";
 import { config } from "dotenv";
 
 config({ path: ".env.local", quiet: true });
@@ -65,9 +64,8 @@ Sentry.init({
 
 // (!) These imports must come after the Sentry.init call
 import { buildApp } from "./app";
-import Room from "./socketio/Room";
-import onRoomWSConnection from "./socketio/RoomIO";
 import RoomStorage, { getMusicPlatform } from "./RoomStorage";
+import { supabaseRoomCatalog } from "./socketio/roomCatalog";
 import {
   createAuthenticator,
   supabaseAccountIdForToken,
@@ -112,6 +110,11 @@ if (!cookieSecret) {
 }
 
 const store = supabaseStore(adminSupabase);
+const liveRooms = new RoomStorage({
+  catalog: supabaseRoomCatalog(adminSupabase),
+  platformFor: getMusicPlatform,
+});
+liveRooms.start();
 
 export const server = buildApp({
   authenticate: createAuthenticator({
@@ -119,22 +122,7 @@ export const server = buildApp({
     profileIdForAccount: store.profileIdForAccount,
   }),
   store,
-  liveRooms: {
-    snapshot(roomId) {
-      const room = RoomStorage.getRoomStorage().getRoom(roomId);
-      return room ? (Room.toJSON(room) as RoomJSON) : null;
-    },
-    playedTracks(roomId) {
-      const room = RoomStorage.getRoomStorage().getRoom(roomId);
-      return (room?.getHistory() ?? []).map(({ url, addedBy }) => ({
-        url,
-        addedBy,
-      }));
-    },
-    close(roomId) {
-      RoomStorage.getRoomStorage().removeRoomByUuid(roomId);
-    },
-  },
+  liveRooms,
   findTrack: findTrackOn(getMusicPlatform),
   corsOrigins: corsOrigin(),
   cookieSecret,
@@ -143,10 +131,6 @@ export const server = buildApp({
       target: "pino-pretty",
     },
   },
-});
-
-server.ready().then(() => {
-  server.io.of(/^\/room\/.*$/i).on("connection", onRoomWSConnection);
 });
 
 server.listen({ port: Number(process.env.PORT) || 3000, host: "0.0.0.0" });

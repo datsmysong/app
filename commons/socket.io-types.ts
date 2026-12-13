@@ -5,6 +5,41 @@ export type Response<T> =
   | { data: null; error: string };
 
 /**
+ * The handshake's `auth` payload for a room namespace (`/room/<id>`): the
+ * signed-in user's access token. Whether they host the room is decided by the
+ * server.
+ */
+export type RoomHandshake = { token: string };
+
+/**
+ * Why the server refused to let a socket into a room. It comes as the `data`
+ * of the `connect_error`, and socket.io does not retry on its own.
+ */
+export type RoomAdmissionRefusal =
+  /** The token is missing, invalid or expired, or belongs to no profile. */
+  | { reason: "signed-out" }
+  /** Not in the room: never joined, left, banned, or no such room. */
+  | { reason: "not-a-member" }
+  | { reason: "room-ended" }
+  /** Too many attempts, or the server could not check: try again later. */
+  | { reason: "retry-later"; retryAfterSeconds: number };
+
+export type QueueAddRefusal =
+  /** The link is not a track of the room's streaming service. */
+  | "not-a-track"
+  | "already-queued"
+  /** Longer than the room's maximum track duration. */
+  | "too-long"
+  /** The member already has the room's maximum number of tracks queued. */
+  | "too-many-tracks"
+  | "queue-full"
+  | "unavailable";
+
+export type QueueAddResult =
+  | { added: true }
+  | { added: false; reason: QueueAddRefusal };
+
+/**
  * Interface for events that are sent from the local player to the server.
  * These are requests that the local player makes to the server.
  */
@@ -79,14 +114,25 @@ export interface ServerToClientEvents
 export interface ClientToServerEvents
   extends LocalPlayerClientToServerEvents,
     PlayerClientToServerEvents {
-  /** Add a track to the queue. */
-  "queue:add": (rawUrl: string, accountId: string) => void;
-  /** Remove a track from the queue by its index. */
+  /**
+   * Add a track to the queue, as the signed-in member. `ignoredProfileId` is
+   * kept for older clients; the server never reads it.
+   */
+  "queue:add": (
+    rawUrl: string,
+    ignoredProfileId?: string,
+    done?: (result: QueueAddResult) => void
+  ) => void;
+  /** Remove a track from the queue by its index: the host, or who added it. */
   "queue:remove": (index: number) => void;
-  /** Remove a track from the queue by its link. */
+  /** Remove a track from the queue by its link: the host, or who added it. */
   "queue:removeLink": (link: string) => void;
-  // we found a better way to get the user id
-  "queue:voteSkip": (index: number, userid: string) => void;
+  /**
+   * Vote, or withdraw a vote, to skip a track: -1 for the one playing, else its
+   * queue index. The vote is the signed-in member's; `ignoredProfileId` is
+   * kept for older clients and never read.
+   */
+  "queue:voteSkip": (index: number, ignoredProfileId?: string) => void;
   /** Search for tracks. */
   "utils:search": (
     text: string,
@@ -96,7 +142,8 @@ export interface ClientToServerEvents
 
 /**
  * Interface for events that are sent from the client to the server that are related to the player.
- * These are requests that the client makes to the server.
+ * These are requests that the client makes to the server. Only the room's
+ * host may send them.
  */
 interface PlayerClientToServerEvents {
   "player:playTrack": (trackId: string) => void;

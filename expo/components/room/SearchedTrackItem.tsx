@@ -1,24 +1,35 @@
 import { JSONTrack } from "commons/backend-types";
 import { Plus } from "phosphor-react-native";
-import { Pressable, StyleSheet } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
 
 import MinimalistTrackItem from "./MinimalistTrackItem";
 
 export default function SearchedTrackItem({
   track,
   handleAddMusic,
+  adding = false,
 }: {
   track: JSONTrack;
   handleAddMusic: () => void;
+  /** While the room adds this track. */
+  adding?: boolean;
 }) {
   return (
-    <Pressable onPress={handleAddMusic}>
+    <Pressable
+      onPress={handleAddMusic}
+      disabled={adding}
+      accessibilityState={{ busy: adding }}
+    >
       <MinimalistTrackItem
         title={track.title}
         artistsName={track.artistsName}
         imgUrl={track.imgUrl}
       >
-        <Plus style={itemStyles.icon} />
+        {adding ? (
+          <ActivityIndicator style={itemStyles.icon} />
+        ) : (
+          <Plus style={itemStyles.icon} />
+        )}
       </MinimalistTrackItem>
     </Pressable>
   );

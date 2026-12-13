@@ -28,7 +28,7 @@ export default class SpotifyRemote extends QueueableRemote {
     const { data, error } = await adminSupabase
       .from("rooms")
       .select("*, user_profile(*, bound_services(*))")
-      .eq("id", room.uuid)
+      .eq("id", room.id)
       .eq(
         "user_profile.bound_services.service_id",
         "a2d17b25-d87e-42af-9e79-fd4df6b59222"

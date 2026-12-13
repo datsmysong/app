@@ -1,6 +1,7 @@
 import { JSONTrack } from "commons/backend-types";
+import { QueueAddResult } from "commons/socket.io-types";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlatList, View } from "react-native";
 
 import { useWebSocket } from "./_layout";
@@ -9,6 +10,10 @@ import CustomTextInput from "../../../../components/CustomTextInput";
 import { Text } from "../../../../components/Themed";
 import Library from "../../../../components/room/Library";
 import SearchedTrackItem from "../../../../components/room/SearchedTrackItem";
+import {
+  QUEUE_ADD_TIMEOUT_MS,
+  queueAddFeedback,
+} from "../../../../lib/queueAddFeedback";
 import { useDebounce } from "../../../../lib/useDebounce";
 import { useUserProfile } from "../../../../lib/userProfile";
 
@@ -18,7 +23,17 @@ export default function AddTrack() {
 
   const [searchBar, setSearchBar] = useState("");
   const [result, setResult] = useState<JSONTrack[] | null>(null);
+  /** The track waiting for the server's answer: one add at a time. */
+  const [addingUrl, setAddingUrl] = useState<string | null>(null);
   const socket = useWebSocket();
+  // The answer can come after the member left this screen.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   const debouncedSearchMusic = useDebounce(searchBar, 300);
 
@@ -26,26 +41,35 @@ export default function AddTrack() {
     if (debouncedSearchMusic) searchMusic();
   }, [debouncedSearchMusic]);
 
+  const backToRoom = () => {
+    if (router.canGoBack()) return router.back();
+    const path = ("/(tabs)/rooms/" + id) as any;
+    router.push(path);
+  };
+
   const addMusic = (url: string) => {
-    if (!socket) return;
+    if (!socket || addingUrl) return;
     if (!userProfile)
       return Alert.alert(
         "Les utilisateurs anonymes ne sont pas autorisés à accéder à cette fonctionnalité. Veuillez vous connecter."
       );
-    try {
-      socket.emit(
+    setAddingUrl(url);
+    // The server says why it refused a track: the member stays here to pick
+    // another one.
+    socket
+      .timeout(QUEUE_ADD_TIMEOUT_MS)
+      .emit(
         "queue:add",
-        new URL(url).toString(),
-        userProfile.user_profile_id
+        url,
+        userProfile.user_profile_id,
+        (timedOut: Error | null, answer?: QueueAddResult) => {
+          if (!onScreen.current) return;
+          setAddingUrl(null);
+          const feedback = queueAddFeedback(timedOut, answer);
+          if (feedback.added) return backToRoom();
+          Alert.alert(feedback.message);
+        }
       );
-    } catch {
-      setSearchBar("");
-      setResult(null);
-      Alert.alert("Erreur, impossible d'ajouter la musique");
-    }
-    if (router.canGoBack()) return router.back();
-    const path = ("/(tabs)/rooms/" + id) as any;
-    router.push(path);
   };
 
   const searchMusic = () => {
@@ -83,6 +107,7 @@ export default function AddTrack() {
             renderItem={({ item }) => (
               <SearchedTrackItem
                 track={item}
+                adding={addingUrl === item.url}
                 handleAddMusic={() => {
                   addMusic(item.url);
                 }}

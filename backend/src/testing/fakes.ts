@@ -151,6 +151,8 @@ export function fakeLiveRooms(): FakeLiveRooms {
       return [];
     },
     close: (roomId) => closed.push(roomId),
+    open: async () => ({ data: null, error: "Room not found" }),
+    getRoom: () => null,
   };
 }
 
@@ -165,10 +167,14 @@ const profileForAccount: Record<string, string> = {
   mallory: ids.mallory,
 };
 
-/** The real authenticator, over a fake auth provider that knows three tokens. */
-export const fakeAuthenticator = () =>
+/**
+ * The real authenticator, over a fake auth provider that knows three tokens,
+ * minus the ones revoked since.
+ */
+export const fakeAuthenticator = (revoked: ReadonlySet<string> = new Set()) =>
   createAuthenticator({
-    accountIdForToken: async (token) => accountForToken[token] ?? null,
+    accountIdForToken: async (token) =>
+      revoked.has(token) ? null : (accountForToken[token] ?? null),
     profileIdForAccount: async (accountId) =>
       profileForAccount[accountId] ?? null,
   });
@@ -178,6 +184,8 @@ export function testApp(
     authenticate?: Authenticator;
     findTrack?: FindTrack;
     store?: Store;
+    liveRooms?: LiveRooms;
+    socketConnectionAgeMs?: () => number;
     accountLinks?: AccountLinks;
   } = {}
 ) {
@@ -186,7 +194,7 @@ export function testApp(
   const app = buildApp({
     authenticate: overrides.authenticate ?? fakeAuthenticator(),
     store: overrides.store ?? fakes.store,
-    liveRooms,
+    liveRooms: overrides.liveRooms ?? liveRooms,
     findTrack:
       overrides.findTrack ??
       (async (_serviceId, url) => ({
@@ -201,6 +209,7 @@ export function testApp(
       })),
     corsOrigins: ["https://datsmysong.app"],
     cookieSecret: "test-cookie-secret",
+    socketConnectionAgeMs: overrides.socketConnectionAgeMs,
     accountLinks: overrides.accountLinks,
   });
   return { app, ...fakes, liveRooms };

@@ -7,7 +7,7 @@ export default async function RoomEndPOST(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { store, liveRooms, io } = request.server;
+  const { store, liveRooms } = request.server;
 
   const { room, role } = await roleInRoomOrNotFound(
     store,
@@ -27,10 +27,6 @@ export default async function RoomEndPOST(
     );
   }
   liveRooms.close(room.id);
-
-  const namespace = io.of(`/room/${room.id}`);
-  namespace.emit("room:end");
-  namespace.disconnectSockets();
 
   return reply.code(204).send();
 }

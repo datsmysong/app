@@ -84,3 +84,38 @@ export function clientIp(request: FastifyRequest) {
 export function visitorKey(request: FastifyRequest) {
   return normalizeIP(clientIp(request), 64);
 }
+
+/** What a raw Node request, such as a socket.io handshake, says about its sender. */
+export type RawRequest = {
+  headers: Record<string, string | string[] | undefined>;
+  remoteAddress: string | undefined;
+};
+
+/**
+ * `clientIp` for requests Fastify never sees, such as socket.io's handshakes.
+ * It trusts the same single hop: through the trusted proxy, Cloudflare's
+ * `CF-Connecting-IP`, then the last `X-Forwarded-For` entry, which is what
+ * Fastify's `request.ip` reads; from anyone else, the peer address.
+ */
+export function rawClientIp({ headers, remoteAddress }: RawRequest) {
+  const peer = remoteAddress ?? "";
+  if (!isTrustedAddress(peer)) return peer;
+
+  const fromCloudflare = headers["cf-connecting-ip"];
+  if (typeof fromCloudflare === "string" && isIP(fromCloudflare)) {
+    return fromCloudflare;
+  }
+  const forwardedFor = headers["x-forwarded-for"];
+  const lastHop = (
+    Array.isArray(forwardedFor) ? forwardedFor.join(",") : (forwardedFor ?? "")
+  )
+    .split(",")
+    .at(-1)
+    ?.trim();
+  return lastHop && isIP(lastHop) ? lastHop : peer;
+}
+
+/** `visitorKey` for requests Fastify never sees. */
+export function rawVisitorKey(request: RawRequest) {
+  return normalizeIP(rawClientIp(request), 64);
+}

@@ -9,6 +9,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "tsLint": "tsc --noEmit",
+    "test": "node --test \"lib/**/*.test.mjs\"",
     "check:csp": "node --no-warnings scripts/check-csp.mjs"
   },
   "dependencies": {

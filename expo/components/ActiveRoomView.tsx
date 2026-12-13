@@ -79,13 +79,11 @@ const ActiveRoomView: React.FC<ActiveRoomViewProps> = ({ room }) => {
 
   useEffect(() => {
     if (!socket) return;
-    socket.emit("queue:get", (data: RoomJSON) => {
-      setLiveRoom(data);
-    });
-
-    socket.on("queue:update", async (room: RoomJSON) => {
-      setLiveRoom(room);
-    });
+    const onQueueUpdate = (room: RoomJSON) => setLiveRoom(room);
+    socket.on("queue:update", onQueueUpdate);
+    return () => {
+      socket.off("queue:update", onQueueUpdate);
+    };
   }, [socket]);
 
   const showDialog = () => {
