@@ -1,3 +1,4 @@
+import { RoomAdmissionRefusal } from "commons/socket.io-types";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   ReactNode,
@@ -14,12 +15,21 @@ import RoomErrorBoundary from "../../../../components/ErrorComponent/RoomError";
 import WebsocketError from "../../../../components/ErrorComponent/WebsocketError";
 import HeaderBack from "../../../../components/HeaderBack";
 import { useAsyncError } from "../../../../lib/AsyncError";
-import { getApiUrl } from "../../../../lib/apiUrl";
 import SocketIo from "../../../../lib/socketio";
 import useRoom from "../../../../lib/useRoom";
 import { useUserProfile } from "../../../../lib/userProfile";
 
 const WebSocketContext = createContext<Socket | null>(null);
+
+/** Shown in error reports only: the room's error screen has its own copy. */
+const refusalMessages: Record<
+  Exclude<RoomAdmissionRefusal["reason"], "retry-later">,
+  string
+> = {
+  "signed-out": "The server could not verify the session",
+  "not-a-member": "Not a member of this room",
+  "room-ended": "The room has ended",
+};
 
 const WebSocketProvider = ({
   children,
@@ -42,37 +52,49 @@ const WebSocketProvider = ({
     if (!room.is_active) return;
     if (!user) return;
 
-    const url: URL = new URL("/room/" + roomId, getApiUrl());
-
-    const socketInstance = SocketIo.getInstance().getSocket(
-      url.pathname,
-      user.user_profile_id === room.host_user_profile_id
+    // The server knows rooms by their lowercase id.
+    const socket = SocketIo.getInstance().getSocket(
+      `/room/${roomId.toLowerCase()}`
     );
+    setWebSocket(socket);
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
-    setWebSocket(socketInstance);
-    console.debug("Socket connecté");
-
-    socketInstance.on("connect_error", (error) => {
+    // A refusal from the server is final, except when it asks to retry. Any
+    // other error is the connection's, and socket.io retries on its own.
+    const onConnectError = (error: Error) => {
       setSocketError(error);
-    });
-
-    socketInstance.on("room:error", (error: string) => {
-      throwError(new Error(error));
-    });
-
-    socketInstance.on("connect", () => {
-      setSocketError(null);
-    });
-
-    socketInstance.on("room:end", () => {
+      const refusal = (error as Error & { data?: RoomAdmissionRefusal }).data;
+      if (!refusal) return;
+      if (refusal.reason === "retry-later") {
+        retry = setTimeout(
+          () => socket.connect(),
+          refusal.retryAfterSeconds * 1000
+        );
+        return;
+      }
+      throwError(new Error(refusalMessages[refusal.reason]));
+    };
+    const onRoomError = (error: string) => throwError(new Error(error));
+    const onConnect = () => setSocketError(null);
+    const onRoomEnd = () => {
       Alert.alert(
         "Fermeture de la salle, redirection vers la liste des salles"
       );
       router.push("/rooms");
-    });
+    };
+
+    socket.on("connect_error", onConnectError);
+    socket.on("room:error", onRoomError);
+    socket.on("connect", onConnect);
+    socket.on("room:end", onRoomEnd);
 
     return () => {
-      socketInstance.disconnect();
+      clearTimeout(retry);
+      socket.off("connect_error", onConnectError);
+      socket.off("room:error", onRoomError);
+      socket.off("connect", onConnect);
+      socket.off("room:end", onRoomEnd);
+      socket.disconnect();
     };
   }, [roomId, room, user]);
 
