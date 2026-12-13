@@ -74,7 +74,7 @@ export default class SpotifyRemote extends QueueableRemote {
         data: new SpotifyRemote(spotifyClient, musicPlatform),
         error: null,
       };
-    } catch (e) {
+    } catch {
       return {
         data: null,
         error:
@@ -124,7 +124,7 @@ export default class SpotifyRemote extends QueueableRemote {
           },
           error: null,
         };
-      } catch (e) {
+      } catch {
         return { data: null, error: "Failed to fetch current Playbackstate" };
       }
     });

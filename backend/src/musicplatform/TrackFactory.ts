@@ -1,11 +1,13 @@
 import TrackMetadata from "./TrackMetadata";
 import MusicPlatform from "./MusicPlatform";
 
+type PlatformClass = ReturnType<MusicPlatform["getClass"]>;
+
 export default class TrackFactory {
-  private readonly musicPlatformsList: Map<Function, MusicPlatform>;
+  private readonly musicPlatformsList: Map<PlatformClass, MusicPlatform>;
 
   constructor() {
-    this.musicPlatformsList = new Map<Function, MusicPlatform>();
+    this.musicPlatformsList = new Map<PlatformClass, MusicPlatform>();
   }
 
   register(newPlatform: MusicPlatform): boolean {
