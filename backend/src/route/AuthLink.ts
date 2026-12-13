@@ -1,7 +1,12 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { startLink, takeLinkFlow } from "../lib/accountLinks";
+import {
+  holdPendingLink,
+  startLink,
+  takeLinkFlow,
+  takePendingLink,
+} from "../lib/accountLinks";
 import { caller } from "../lib/auth-utils";
-import { BadRequestError, ForbiddenError } from "../lib/errors";
+import { BadRequestError } from "../lib/errors";
 import {
   authorizeUrl,
   exchangeCode,
@@ -105,7 +110,7 @@ export const AuthLinkCallbackGET =
         return reply.redirect(flow.returnTo);
       }
 
-      const link = request.server.accountLinks.pending.add({
+      const link = holdPendingLink(request, {
         service,
         profileId: flow.profileId,
         tokens,
@@ -129,11 +134,8 @@ export async function AuthLinkCompletePOST(
   reply: FastifyReply
 ) {
   const { link } = request.body as { link: string };
-  const pending = request.server.accountLinks.pending.take(link);
+  const pending = takePendingLink(request, link, caller(request).profileId);
   if (!pending) throw unknownLink();
-  if (pending.profileId !== caller(request).profileId) {
-    throw new ForbiddenError("This link was started from another account");
-  }
   await request.server.store.bindService(
     pending.profileId,
     serviceIds[pending.service],

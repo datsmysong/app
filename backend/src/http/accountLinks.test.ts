@@ -3,12 +3,15 @@ import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { createAccountLinks } from "../lib/accountLinks";
 import { serviceIds } from "../lib/linkProviders";
+import type { OneTimeStore } from "../lib/oneTimeStore";
 import { userRateLimit } from "../lib/security";
 import { fakeNetwork, json } from "../testing/fakeNetwork";
 import { bearer, ids, testApp, tokens } from "../testing/fakes";
 
 const BACKEND = "https://api.datsmysong.test";
 const FRONTEND = "https://datsmysong.test";
+/** Over HTTPS, only the API's own host can set it. */
+const LINK_COOKIE = "__Host-link_flow";
 
 // ─── Account linking ─────────────────────────────────────────────────────────
 
@@ -41,7 +44,7 @@ async function startLink(
     payload: { returnTo, scopes: "user-read-email streaming" },
   });
   const url = response.statusCode === 200 ? new URL(response.json().url) : null;
-  const cookie = response.cookies.find((c) => c.name === "link_flow");
+  const cookie = response.cookies.find((c) => c.name === LINK_COOKIE);
   return { response, url, state: url?.searchParams.get("state") ?? "", cookie };
 }
 
@@ -73,7 +76,7 @@ test("linking returns only to the app", async () => {
   }
 });
 
-test("a web link keeps its state in a short-lived, signed, script-proof cookie", async () => {
+test("a web link keeps its state in a short-lived, signed, host-only, script-proof cookie", async () => {
   const { app } = testApp();
   const { url, state, cookie } = await startLink(app);
 
@@ -100,18 +103,18 @@ test("a link callback without the right state binds nothing", async (t) => {
   const attempts = [
     { url: "/auth/callback/bind/spotify?code=attacker-code" },
     { url: "/auth/callback/bind/spotify?code=attacker-code&state=guess" },
-    { url: "/auth/callback/bind/spotify?code=attacker-code", cookies: { link_flow: cookie!.value } },
+    { url: "/auth/callback/bind/spotify?code=attacker-code", cookies: { [LINK_COOKIE]: cookie!.value } },
     {
       url: "/auth/callback/bind/spotify?code=attacker-code&state=guess",
-      cookies: { link_flow: cookie!.value },
+      cookies: { [LINK_COOKIE]: cookie!.value },
     },
     // Signed for another state.
     {
       url: `/auth/callback/bind/spotify?code=attacker-code&state=${state}`,
-      cookies: { link_flow: cookie!.value.replace(/.$/, (c) => (c === "A" ? "B" : "A")) },
+      cookies: { [LINK_COOKIE]: cookie!.value.replace(/.$/, (c) => (c === "A" ? "B" : "A")) },
     },
     // The right state, on the other provider's callback.
-    { url: `/?code=attacker-code&state=${state}`, cookies: { link_flow: cookie!.value } },
+    { url: `/?code=attacker-code&state=${state}`, cookies: { [LINK_COOKIE]: cookie!.value } },
   ];
   for (const attempt of attempts) {
     const response = await app.inject(attempt);
@@ -129,14 +132,14 @@ test("a web link binds the account to the profile that started it", async (t) =>
 
   const response = await app.inject({
     url: `/auth/callback/bind/spotify?code=good-code&state=${state}`,
-    cookies: { link_flow: cookie!.value },
+    cookies: { [LINK_COOKIE]: cookie!.value },
   });
 
   assert.equal(response.statusCode, 302);
   assert.equal(response.headers.location, `${FRONTEND}/profile/account/integration`);
   assert.deepEqual([...bindings.keys()], [`${ids.alice} ${serviceIds.spotify}`]);
   assert.equal(bindings.get(`${ids.alice} ${serviceIds.spotify}`)?.accessToken, "linked-access");
-  const cleared = response.cookies.find((c) => c.name === "link_flow");
+  const cleared = response.cookies.find((c) => c.name === LINK_COOKIE);
   assert.equal(cleared?.value, "");
 
   const body = new URLSearchParams(sent[0].body);
@@ -167,11 +170,11 @@ test("a spoofed host never changes the redirect URI sent to providers", async (t
   });
   const url = new URL(start.json().url);
   assert.equal(url.searchParams.get("redirect_uri"), BACKEND);
-  const cookie = start.cookies.find((c) => c.name === "link_flow")!;
+  const cookie = start.cookies.find((c) => c.name === LINK_COOKIE)!;
 
   await app.inject({
     url: `/?code=code&state=${url.searchParams.get("state")}`,
-    cookies: { link_flow: cookie.value },
+    cookies: { [LINK_COOKIE]: cookie.value },
     ...forwardedFromProxy,
   });
   assert.equal(new URLSearchParams(sent[0].body).get("redirect_uri"), BACKEND);
@@ -183,7 +186,7 @@ test("a provider's refusal shows none of its details", async (t) => {
   const { state, cookie } = await startLink(app);
   const response = await app.inject({
     url: `/auth/callback/bind/spotify?code=bad&state=${state}`,
-    cookies: { link_flow: cookie!.value },
+    cookies: { [LINK_COOKIE]: cookie!.value },
   });
   assert.equal(response.statusCode, 400);
   assert.doesNotMatch(response.body, /invalid_grant|authorization code/);
@@ -196,12 +199,98 @@ test("declining on the provider's page goes back to the app, unlinked", async (t
   const { state, cookie } = await startLink(app);
   const response = await app.inject({
     url: `/auth/callback/bind/spotify?error=access_denied&state=${state}`,
-    cookies: { link_flow: cookie!.value },
+    cookies: { [LINK_COOKIE]: cookie!.value },
   });
   assert.equal(response.statusCode, 302);
   assert.equal(response.headers.location, `${FRONTEND}/profile/account/integration`);
   assert.equal(bindings.size, 0);
   assert.deepEqual(sent, []);
+});
+
+test("a web link's state works once", async (t) => {
+  const sent = providers(t);
+  const { app, bindings } = testApp();
+  const { state, cookie } = await startLink(app);
+  const callback = {
+    url: `/auth/callback/bind/spotify?code=good-code&state=${state}`,
+    cookies: { [LINK_COOKIE]: cookie!.value },
+  };
+  assert.equal((await app.inject(callback)).statusCode, 302);
+  bindings.clear();
+
+  const replay = await app.inject(callback);
+  assert.equal(replay.statusCode, 400);
+  assert.equal(bindings.size, 0);
+  assert.equal(sent.length, 1);
+});
+
+test("a web link started too long ago is refused, even with its cookie", async (t) => {
+  const sent = providers(t);
+  const time = clock();
+  const { app } = testApp({ accountLinks: createAccountLinks({ now: time.now }) });
+  const { state, cookie } = await startLink(app);
+  time.advance(10 * 60_000);
+  const response = await app.inject({
+    url: `/auth/callback/bind/spotify?code=c&state=${state}`,
+    cookies: { [LINK_COOKIE]: cookie!.value },
+  });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(sent, []);
+});
+
+test("starting a link again replaces the one in progress, for that service only", async (t) => {
+  providers(t);
+  const { app } = testApp();
+  const first = await startLink(app);
+  const soundcloud = await startLink(app, { service: "soundcloud" });
+  const bob = await startLink(app, { token: tokens.bob });
+  const second = await startLink(app);
+
+  const callback = ({ state, cookie }: typeof first, service = "spotify") =>
+    app.inject({
+      url: `${callbackPath(service)}?code=c&state=${state}`,
+      cookies: { [LINK_COOKIE]: cookie!.value },
+    });
+  assert.equal((await callback(first)).statusCode, 400);
+  assert.equal((await callback(second)).statusCode, 302);
+  assert.equal((await callback(soundcloud, "soundcloud")).statusCode, 302);
+  assert.equal((await callback(bob)).statusCode, 302);
+});
+
+test("over plain HTTP on this machine, the link cookie keeps its plain name", async (t) => {
+  const previous = process.env.BACKEND_URL;
+  process.env.BACKEND_URL = "http://localhost:3000";
+  t.after(() => {
+    process.env.BACKEND_URL = previous;
+  });
+  providers(t);
+  const { app, bindings } = testApp();
+  const start = await app.inject({
+    method: "POST",
+    url: "/auth/link/spotify/start",
+    headers: bearer(tokens.alice),
+    payload: { returnTo: FRONTEND },
+  });
+  const cookie = start.cookies.find((c) => c.name === "link_flow");
+  assert.ok(cookie);
+  assert.equal(cookie.secure, undefined);
+  const state = new URL(start.json().url).searchParams.get("state");
+  const back = await app.inject({
+    url: `/auth/callback/bind/spotify?code=c&state=${state}`,
+    cookies: { link_flow: cookie.value },
+  });
+  assert.equal(back.statusCode, 302);
+  assert.equal(bindings.size, 1);
+});
+
+test("each link store holds a thousand entries at most", () => {
+  const { starts, pending } = createAccountLinks();
+  for (const store of [starts, pending] as OneTimeStore<unknown>[]) {
+    const first = store.add(0, { scope: "s" });
+    for (let i = 1; i <= 1000; i++) store.add(i, { scope: "s" });
+    assert.equal(store.size, 1000);
+    assert.equal(store.take(first, "s"), null);
+  }
 });
 
 // ─── Native account linking ──────────────────────────────────────────────────
@@ -258,16 +347,19 @@ test("a native link's state works once", async (t) => {
   assert.equal(replay.statusCode, 400);
 });
 
-test("someone else's link id is refused, and used up", async (t) => {
+test("someone else's link id misses like an unknown one, and stays for its profile", async (t) => {
   providers(t);
   const { app, bindings } = testApp();
   const { link } = await linkInBrowser(app);
 
   const stolen = await complete(app, link, tokens.mallory);
-  assert.equal(stolen.statusCode, 403);
-  const afterwards = await complete(app, link);
-  assert.equal(afterwards.statusCode, 400);
+  const unknown = await complete(app, "unknown", tokens.mallory);
+  assert.equal(stolen.statusCode, 400);
+  assert.equal(stolen.body, unknown.body);
   assert.equal(bindings.size, 0);
+
+  assert.equal((await complete(app, link)).statusCode, 204);
+  assert.equal(bindings.get(`${ids.alice} ${serviceIds.soundcloud}`)?.accessToken, "sc-access");
 });
 
 test("a link a stranger started cannot be completed by whoever finished it", async (t) => {
@@ -276,8 +368,19 @@ test("a link a stranger started cannot be completed by whoever finished it", asy
   // Mallory starts, Alice's browser goes through the provider's page.
   const { link } = await linkInBrowser(app, { token: tokens.mallory });
   const response = await complete(app, link, tokens.alice);
-  assert.equal(response.statusCode, 403);
+  assert.equal(response.statusCode, 400);
   assert.equal(bindings.size, 0);
+});
+
+test("a native link's state on the other provider's callback misses, and stays", async (t) => {
+  const sent = providers(t);
+  const { app } = testApp();
+  const { state } = await startLink(app, { returnTo: "datsmysong://" });
+  const elsewhere = await app.inject({ url: `/?code=c&state=${state}` });
+  assert.equal(elsewhere.statusCode, 400);
+  assert.deepEqual(sent, []);
+  const back = await app.inject({ url: `/auth/callback/bind/spotify?code=c&state=${state}` });
+  assert.equal(back.statusCode, 302);
 });
 
 test("a native link id works once", async (t) => {
