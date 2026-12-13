@@ -42,8 +42,12 @@ export function fastifyCookieMethods(context: {
 }): CookieMethodsServer {
   return {
     getAll: () => readAuthCookies(context.request.cookies),
-    setAll: (cookiesToSet) => {
+    setAll: (cookiesToSet, headers) => {
       if (!context.response) return;
+      // Keeps responses that carry session cookies out of shared caches.
+      for (const [key, value] of Object.entries(headers)) {
+        context.response.header(key, value);
+      }
       for (const { name, value, options } of cookiesToSet) {
         context.response.cookie(name, encodeURIComponent(value), {
           ...options,

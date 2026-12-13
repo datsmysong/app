@@ -46,19 +46,21 @@ function clientFor(
   fetchImpl: typeof fetch = () => Promise.reject(new Error("no network"))
 ) {
   const sent: SentCookie[] = [];
+  const headers: Record<string, string> = {};
   const request = {
     cookies: fastifyCookie.parse(cookieHeader),
   } as unknown as FastifyRequest;
   const response = {
     cookie: (name: string, value: string, options: { maxAge?: number }) =>
       sent.push({ name, value, maxAge: options.maxAge }),
+    header: (key: string, value: string) => (headers[key] = value),
   } as unknown as FastifyReply;
   const client = createServerClient(supabaseUrl, "anon-key", {
     cookieEncoding: "raw",
     cookies: fastifyCookieMethods({ request, response }),
     global: { fetch: fetchImpl },
   });
-  return { client, sent };
+  return { client, sent, headers };
 }
 
 function tokenEndpoint(userMetadata?: Record<string, string>) {
@@ -117,6 +119,18 @@ test("signing in clears the verifier cookie", async () => {
 
   const verifier = sent.find((cookie) => cookie.name === verifierCookie);
   assert.equal(verifier?.maxAge, 0);
+});
+
+test("responses that set the session are kept out of caches", async () => {
+  const { fetchImpl } = tokenEndpoint();
+  const { client, headers } = clientFor(
+    `${verifierCookie}=%220123abcd%22`,
+    fetchImpl
+  );
+
+  await client.auth.exchangeCodeForSession("code");
+
+  assert.match(headers["Cache-Control"] ?? "", /no-store/);
 });
 
 test("a session cookie round-trips", async () => {
