@@ -1,12 +1,11 @@
 import type { FastifyHelmetOptions } from "@fastify/helmet";
-import type { FastifyRequest } from "fastify";
-import { clientIp } from "./clientIp";
+import { visitorKey } from "./clientIp";
 
 /** Every route, unless its own `config.rateLimit` says otherwise. */
 export const defaultRateLimit = {
   max: 50,
   timeWindow: "1 minute",
-  keyGenerator: (request: FastifyRequest) => clientIp(request),
+  keyGenerator: visitorKey,
 };
 
 /** Sign-in and account routes, which are worth guessing at. */

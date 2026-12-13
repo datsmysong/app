@@ -1,3 +1,4 @@
+import { normalizeIP } from "@fastify/rate-limit";
 import { BlockList, isIP } from "node:net";
 import type { FastifyRequest } from "fastify";
 
@@ -74,4 +75,12 @@ export function clientIp(request: FastifyRequest) {
     return fromCloudflare;
   }
   return request.ip;
+}
+
+/**
+ * Who a rate limit counts: the visitor's IPv4 address, or the /64 their IPv6
+ * address is in, since any home connection can pick addresses across its /64.
+ */
+export function visitorKey(request: FastifyRequest) {
+  return normalizeIP(clientIp(request), 64);
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defaultRateLimit } from "../lib/security";
 import { bearer, fakeStore, ids, testApp, tokens } from "../testing/fakes";
 
 test("bound services say which services are bound, never the tokens", async () => {
@@ -106,6 +107,37 @@ test("visitors behind Cloudflare get a bucket each", async () => {
 
   assert.equal((await fromCloudflare("203.0.113.1")).statusCode, 429);
   assert.equal((await fromCloudflare("203.0.113.2")).statusCode, 200);
+});
+
+test("an IPv6 visitor gets one bucket for their whole /64", async () => {
+  const { app } = testApp();
+  const fromCloudflare = (visitor: string) =>
+    app.inject({
+      url: "/health",
+      remoteAddress: "172.18.0.5",
+      headers: { "cf-connecting-ip": visitor },
+    });
+  for (let i = 0; i < defaultRateLimit.max; i++) {
+    await fromCloudflare(`2001:db8:1:2:${i.toString(16)}::1`);
+  }
+
+  assert.equal((await fromCloudflare("2001:db8:1:2:ffff::1")).statusCode, 429);
+  assert.equal((await fromCloudflare("2001:db8:1:3::1")).statusCode, 200);
+});
+
+test("an IPv4 visitor is one bucket however its address is written", async () => {
+  const { app } = testApp();
+  const fromCloudflare = (visitor: string) =>
+    app.inject({
+      url: "/health",
+      remoteAddress: "172.18.0.5",
+      headers: { "cf-connecting-ip": visitor },
+    });
+  for (let i = 0; i < defaultRateLimit.max; i++) {
+    await fromCloudflare(i % 2 ? "203.0.113.9" : "::ffff:203.0.113.9");
+  }
+
+  assert.equal((await fromCloudflare("203.0.113.9")).statusCode, 429);
 });
 
 test("a direct client cannot pick its bucket", async () => {
