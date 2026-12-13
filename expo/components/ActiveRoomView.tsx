@@ -22,7 +22,7 @@ import Button from "./ui/Button";
 import { H1 } from "./ui/typography/Titles";
 import { useWebSocket } from "../app/(tabs)/rooms/[id]/_layout";
 import Colors from "../constants/Colors";
-import { getApiUrl } from "../lib/apiUrl";
+import { apiFetch } from "../lib/api";
 import useNetworkStatus from "../lib/useNetworkStatus";
 import { ActiveRoom } from "../lib/useRoom";
 import { useUserProfile } from "../lib/userProfile";
@@ -63,8 +63,6 @@ const ActiveRoomView: React.FC<ActiveRoomViewProps> = ({ room }) => {
   const userProfile = useUserProfile();
 
   const socket = useWebSocket();
-
-  const url: URL = new URL("/room/" + room.id, getApiUrl());
 
   useEffect(() => {
     if (!userProfile || !room) return;
@@ -122,9 +120,13 @@ const ActiveRoomView: React.FC<ActiveRoomViewProps> = ({ room }) => {
   const leaveRoom = async () => {
     if (!userProfile || !room) return;
 
-    const response = await fetch(url + "/leave", { credentials: "include" });
+    const response = await apiFetch(`/room/${room.id}/leave`, {
+      method: "POST",
+    });
     if (!response.ok) {
-      return Alert.alert(await response.text());
+      return Alert.alert(
+        "Impossible de quitter la salle. Réessayez dans quelques instants."
+      );
     }
 
     if (!socket) return Alert.alert("Impossible de trouver le socket.");

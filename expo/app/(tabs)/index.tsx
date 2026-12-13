@@ -9,7 +9,7 @@ import { View } from "../../components/Themed";
 import { RoomHistoryList } from "../../components/UserRoomHistory";
 import Button from "../../components/ui/Button";
 import { H1, H2 } from "../../components/ui/typography/Titles";
-import { getApiUrl } from "../../lib/apiUrl";
+import { apiFetch } from "../../lib/api";
 import { useUserProfile } from "../../lib/userProfile";
 
 function RecentMusicsSkeletonLoader() {
@@ -29,15 +29,12 @@ type RecentMusicsProps = {
 function RecentMusics({ loading }: RecentMusicsProps) {
   const userProfile = useUserProfile();
   const [recentMusics, setRecentMusics] = useState<JSONTrack[]>();
-  const apiUrl = getApiUrl();
 
   useEffect(() => {
     if (!userProfile) return;
 
     const fetchRecentMusics = async () => {
-      const query = await fetch(`${apiUrl}/recent-musics`, {
-        credentials: "include",
-      });
+      const query = await apiFetch("/recent-musics");
       if (!query.ok)
         return setRecentMusics([
           {

@@ -14,7 +14,7 @@ import ParametersList from "../../../components/ParametersList";
 import ServiceList from "../../../components/ServicesList";
 import Warning from "../../../components/Warning";
 import Button from "../../../components/ui/Button";
-import { getApiUrl } from "../../../lib/apiUrl";
+import { apiFetch } from "../../../lib/api";
 
 type CreateRoomFormBody = {
   name: string;
@@ -44,8 +44,6 @@ export default function CreateRoom() {
     useState<StreamingService["service_id"]>();
   const [error, setError] = useState<boolean>();
   const [errorMessage, setErrorMessage] = useState<string>();
-
-  const baseUrl = getApiUrl();
 
   useEffect(() => {
     if (roomName && roomCode && selectedService) {
@@ -109,13 +107,9 @@ export default function CreateRoom() {
     if (!body.voteSkipping) body.voteSkippingNeeded = 0;
 
     try {
-      const response = await fetch(baseUrl + "/rooms/create", {
+      const response = await apiFetch("/rooms/create", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify(body),
-        credentials: "include",
       });
 
       if (!response.ok) {
