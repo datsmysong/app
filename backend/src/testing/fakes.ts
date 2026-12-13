@@ -122,6 +122,8 @@ export function fakeLiveRooms(): FakeLiveRooms {
       return [];
     },
     close: (roomId) => closed.push(roomId),
+    open: async () => ({ data: null, error: "Room not found" }),
+    getRoom: () => null,
   };
 }
 
@@ -149,6 +151,7 @@ export function testApp(
     authenticate?: Authenticator;
     findTrack?: FindTrack;
     store?: Store;
+    liveRooms?: LiveRooms;
   } = {}
 ) {
   const fakes = fakeStore();
@@ -156,7 +159,7 @@ export function testApp(
   const app = buildApp({
     authenticate: overrides.authenticate ?? fakeAuthenticator(),
     store: overrides.store ?? fakes.store,
-    liveRooms,
+    liveRooms: overrides.liveRooms ?? liveRooms,
     findTrack:
       overrides.findTrack ??
       (async (_serviceId, url) => ({

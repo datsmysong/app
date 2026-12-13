@@ -2,10 +2,6 @@ import fastifyCookie from "@fastify/cookie";
 import fastifyCors from "@fastify/cors";
 import fastifyHelmet from "@fastify/helmet";
 import fastifyRateLimit from "@fastify/rate-limit";
-import {
-  ClientToServerEvents,
-  ServerToClientEvents,
-} from "commons/socket.io-types";
 import fastify, {
   FastifyError,
   FastifyInstance,
@@ -15,6 +11,11 @@ import fastify, {
 } from "fastify";
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
+import {
+  registerRoomSockets,
+  socketServerOptions,
+  type RoomServer,
+} from "./socketio/roomSockets";
 import {
   authenticateRequest,
   limitRejectedTokens,
@@ -75,16 +76,21 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.decorate("liveRooms", deps.liveRooms);
   app.decorate("findTrack", deps.findTrack);
   app.decorateRequest("verifiedUser", null);
-  app.decorate(
-    "io",
-    new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
-      cors: {
-        origin: deps.corsOrigins,
-        methods: ["GET", "POST"],
-        credentials: true,
-      },
-    })
-  );
+  const io: RoomServer = new Server(app.server, {
+    ...socketServerOptions(),
+    cors: {
+      origin: deps.corsOrigins,
+      methods: ["GET", "POST"],
+      credentials: true,
+    },
+  });
+  app.decorate("io", io);
+  registerRoomSockets(io, {
+    authenticate: app.authenticate,
+    store: deps.store,
+    liveRooms: deps.liveRooms,
+    log: app.log,
+  });
   app.addHook("preClose", (done) => {
     // Fastify waits for open connections before closing. Closing socket.io's
     // engine drops every client, whichever namespace (such as /room/<id>) it

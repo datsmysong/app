@@ -1,323 +1,307 @@
-import {
+import type {
   PlayingJSONTrack,
   RoomJSON,
   RoomJSONTrack,
 } from "commons/backend-types";
-import {
+import type {
   ClientToServerEvents,
+  QueueAddRefusal,
+  QueueAddResult,
+  Response,
   ServerToClientEvents,
 } from "commons/socket.io-types";
-import { Socket } from "socket.io";
-import RoomStorage from "../RoomStorage";
-import MusicPlatform from "../musicplatform/MusicPlatform";
+import type { Socket } from "socket.io";
+import type MusicPlatform from "../musicplatform/MusicPlatform";
 import TrackFactory from "../musicplatform/TrackFactory";
-import { QueueableRemote, Remote } from "../musicplatform/remotes/Remote";
-import { adminSupabase } from "../lib/clients";
-import { RoomWithConfigDatabase } from "./RoomDatabase";
+import { QueueableRemote, type Remote } from "../musicplatform/remotes/Remote";
+import { isIndex } from "./payloads";
+import type { RoomCatalog } from "./roomCatalog";
 
-export type TypedSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
-import { Response } from "commons/socket.io-types";
+/** Who a socket belongs to, set once the server has verified its handshake. */
+export type RoomSocketData = { profileId: string; role: "host" | "member" };
 
+export type TypedSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  RoomSocketData
+>;
+
+/** About 12 hours of music: enough for a party, and `queue:update` stays small. */
+export const MAX_QUEUE_LENGTH = 200;
+
+/** Index of the playing track in `queue:voteSkip`. */
+export const PLAYING_TRACK = -1;
+
+export type VoteOutcome =
+  | "ignored"
+  | "withdrawn"
+  | "counted"
+  | "skipped-playing-track"
+  | "skipped-queued-track";
+
+const refuse = (reason: QueueAddRefusal): QueueAddResult => ({
+  added: false,
+  reason,
+});
+
+/**
+ * A room playing now. It lives in this process from the first member's
+ * connection until the host ends it, and talks to the sockets it holds.
+ */
 export default class Room {
-  public readonly uuid: string;
-
-  private readonly history: RoomJSONTrack[];
-  private readonly queue: RoomJSONTrack[];
-  private readonly trackFactory: TrackFactory;
-  private readonly streamingService: MusicPlatform;
-  private readonly room: RoomWithConfigDatabase;
-  private remote: Remote | null = null;
-  private voteSkipActualTrack: string[] = [];
-  private participants: string[] = [];
-  private hostSocket: TypedSocket | null;
+  private readonly queue: RoomJSONTrack[] = [];
+  private readonly history: RoomJSONTrack[] = [];
+  /** In connection order. */
+  private readonly sockets = new Map<string, TypedSocket>();
+  private readonly trackFactory = new TrackFactory();
+  private remote!: Remote;
+  private votesToSkipPlayingTrack = new Set<string>();
   private playbackState: PlayingJSONTrack | null = null;
-  private previousPlaybackState: typeof this.playbackState = this.playbackState;
+  private previousPlaybackState: PlayingJSONTrack | null = null;
 
   private constructor(
-    uuid: string,
-    streamingService: MusicPlatform,
-    hostSocket: Socket | null,
-    roomWithConfig: RoomWithConfigDatabase
+    readonly id: string,
+    private readonly platform: MusicPlatform,
+    private readonly catalog: RoomCatalog
   ) {
-    this.uuid = uuid;
-    this.history = [];
-    this.queue = [];
-    this.streamingService = streamingService;
-    this.room = roomWithConfig;
-
-    this.trackFactory = new TrackFactory();
-    this.trackFactory.register(this.streamingService);
-    this.hostSocket = hostSocket;
-    this.updateParticipant();
+    this.trackFactory.register(platform);
   }
 
-  static async getOrCreate(
-    roomStorage: RoomStorage,
-    uuid: string,
-    streamingService: MusicPlatform,
-    hostSocket: Socket | null,
-    roomWithConfig: RoomWithConfigDatabase
+  static async open(
+    id: string,
+    platform: MusicPlatform,
+    catalog: RoomCatalog
   ): Promise<Response<Room>> {
-    let room = roomStorage.getRoom(uuid);
-
-    if (room === null) {
-      room = new Room(uuid, streamingService, hostSocket, roomWithConfig);
-      const { data: remote, error } = await streamingService.getRemote(
-        room,
-        streamingService
-      );
-      if (error) {
-        return { data: null, error };
-      }
-      room.setRemote(remote);
-      roomStorage.addRoom(room);
-    }
-
-    if (hostSocket) {
-      room.setHostSocket(hostSocket);
-    }
-
+    const room = new Room(id, platform, catalog);
+    const { data: remote, error } = await platform.getRemote(room, platform);
+    if (error !== null) return { data: null, error };
+    room.remote = remote;
     return { data: room, error: null };
   }
 
-  setRemote(remote: Remote | null) {
-    this.remote = remote;
+  /** Adds a verified socket; it leaves the room when it disconnects. */
+  attach(socket: TypedSocket) {
+    this.sockets.set(socket.id, socket);
+    socket.once("disconnect", () => this.sockets.delete(socket.id));
   }
 
-  setHostSocket(hostSocket: Socket | null) {
-    this.hostSocket = hostSocket;
+  /**
+   * The socket whose player the room drives: the host's latest connection, so
+   * a host who reconnects or opens a second device takes over. When it
+   * leaves, the host's previous connection still open takes over again.
+   */
+  getHostSocket(): TypedSocket | null {
+    let host: TypedSocket | null = null;
+    for (const socket of this.sockets.values()) {
+      if (socket.data.role === "host") host = socket;
+    }
+    return host;
   }
 
-  static toJSON(room: Room | null | undefined): RoomJSON | Error {
-    if (room instanceof Room) {
-      return {
-        currentActiveRoom: room.uuid,
-        queue: room.getQueue(),
-        currentlyPlaying: null,
-        voteSkipActualTrack: room.voteSkipActualTrack,
-      };
-    } else {
-      return {
-        name: "Unknown room",
-        message: "the given id is not active room",
-      };
+  /** Tells every socket the room has ended, then drops them. */
+  end() {
+    for (const socket of [...this.sockets.values()]) {
+      socket.emit("room:end");
+      socket.disconnect();
     }
   }
 
-  async add(rawUrl: string, accountId: string) {
-    if (!this.remote) return;
-    const trackMetadata = this.trackFactory.fromUrl(rawUrl);
-    if (trackMetadata === null) return;
+  broadcastQueue() {
+    const room = this.toJSON();
+    for (const socket of this.sockets.values()) socket.emit("queue:update", room);
+  }
 
-    const track = await trackMetadata.toJSON();
-    if (track === null) return;
+  broadcastPlaybackState(state: Response<PlayingJSONTrack | null>) {
+    for (const socket of this.sockets.values()) {
+      socket.emit("player:updatePlaybackState", state);
+    }
+  }
 
-    // If the queue is currently empty and no track is playing, we can play the track immediately
-    const { data: playbackState } = await this.remote.getPlaybackState();
+  toJSON(): RoomJSON {
+    return {
+      currentActiveRoom: this.id,
+      queue: this.getQueue(),
+      currentlyPlaying: null,
+      voteSkipActualTrack: [...this.votesToSkipPlayingTrack],
+    };
+  }
 
-    if (this.queue.map((value) => value.url).includes(track.url)) return;
+  /**
+   * Queues a track for `profileId`, within the room's rules, and plays it
+   * right away when nothing else is playing or queued.
+   */
+  async add(rawUrl: string, profileId: string): Promise<QueueAddResult> {
+    if (this.queue.length >= MAX_QUEUE_LENGTH) return refuse("queue-full");
+    const settings = await this.catalog.liveRoom(this.id);
+    if (!settings) return refuse("unavailable");
+    const { rules } = settings;
+    const queuedBy = () =>
+      this.queue.filter((track) => track.addedBy === profileId).length;
+    if (queuedBy() >= rules.maxMusicPerUser) return refuse("too-many-tracks");
 
-    this.queue.push({
-      ...track,
-      addedBy: accountId,
-      votes: [],
-    });
+    const track = await this.trackFactory.fromUrl(rawUrl)?.toJSON();
+    if (!track) return refuse("not-a-track");
+    if (track.duration > rules.maxMusicDuration * 1000) return refuse("too-long");
 
-    if (this.queue.length === 1 && playbackState === null) {
-      const shiftedTrack = this.shiftQueue();
-      if (!shiftedTrack) return;
+    // Other tracks may have been queued while the track was looked up.
+    if (this.queue.some((queued) => queued.url === track.url))
+      return refuse("already-queued");
+    if (this.queue.length >= MAX_QUEUE_LENGTH) return refuse("queue-full");
+    if (queuedBy() >= rules.maxMusicPerUser) return refuse("too-many-tracks");
 
-      const response = await this.remote.playTrack(shiftedTrack.url);
+    const entry: RoomJSONTrack = { ...track, addedBy: profileId, votes: [] };
+    this.queue.push(entry);
+    this.broadcastQueue();
+    await this.startPlayingIfIdle(entry);
+    return { added: true };
+  }
+
+  private async startPlayingIfIdle(entry: RoomJSONTrack) {
+    if (this.queue.length !== 1) return;
+    const { data: playing } = await this.remote.getPlaybackState();
+    if (this.queue[0] !== entry) return;
+
+    if (playing === null) {
+      this.shiftQueue();
+      const response = await this.remote.playTrack(entry.url);
       if (!response.error) await this.updatePlaybackState();
       return;
     }
-
-    if (this.queue.length < 1) return;
-
-    // For remote streaming services, we should add the track to the queue of the player
-    if (!(this.remote instanceof QueueableRemote)) return;
-
-    // Only add the track to the queue if it's the first track added to the queue
-    // On QueuableRemotes, we only want the very next track to be in the queue, so that other tracks in the queue can be downvoted, without needing to remove the downvoted tracks from the QueuableRemote queue
-    if (this.queue.length > 1) return;
-
-    const queuableRemote = this.remote as QueueableRemote;
-    queuableRemote.addToQueue(track.url);
+    // A queueable remote only ever holds the next track, so that the others
+    // can still be voted out of the room's queue.
+    if (this.remote instanceof QueueableRemote) {
+      await this.remote.addToQueue(entry.url);
+    }
   }
 
-  async removeWithLink(rawUrl: string) {
-    // try to get the uniform URL of track from lambda url
-    let trackURL: string | null = null;
-    const trackMetadata = this.trackFactory.fromUrl(rawUrl);
-    if (trackMetadata !== null) {
-      const track = await trackMetadata.toJSON();
-      if (track !== null) {
-        trackURL = new URL(track.url).toString();
-      }
+  /** The host may remove any track; a member, the ones they added. */
+  removeAt(index: number, requester: RoomSocketData) {
+    if (!isIndex(index, this.queue.length)) return false;
+    const track = this.queue[index];
+    if (!this.mayRemove(track, requester)) return false;
+    this.queue.splice(index, 1);
+    return true;
+  }
+
+  async removeLink(rawUrl: string, requester: RoomSocketData) {
+    let track = this.queue.find((queued) => queued.url === rawUrl);
+    if (!track) {
+      const found = await this.trackFactory.fromUrl(rawUrl)?.toJSON();
+      track = found ? this.queue.find((queued) => queued.url === found.url) : undefined;
+    }
+    if (!track || !this.mayRemove(track, requester)) return false;
+    // The queue may have changed during the lookup.
+    const index = this.queue.indexOf(track);
+    if (index === -1) return false;
+    this.queue.splice(index, 1);
+    return true;
+  }
+
+  private mayRemove(track: RoomJSONTrack, requester: RoomSocketData) {
+    return requester.role === "host" || track.addedBy === requester.profileId;
+  }
+
+  /**
+   * Toggles `profileId`'s vote to skip the playing track (`PLAYING_TRACK`) or
+   * a queued one, and skips it once enough of the room has voted.
+   */
+  async toggleVoteSkip(index: number, profileId: string): Promise<VoteOutcome> {
+    if (index !== PLAYING_TRACK && !isIndex(index, this.queue.length))
+      return "ignored";
+    if (index === PLAYING_TRACK) {
+      if (this.votesToSkipPlayingTrack.delete(profileId)) return "withdrawn";
+      this.votesToSkipPlayingTrack.add(profileId);
+      if (!(await this.hasEnoughVotes(this.votesToSkipPlayingTrack.size)))
+        return "counted";
+      this.votesToSkipPlayingTrack.clear();
+      // A client-side player has no queue of its own to skip to.
+      if (this.platform.isClientSide()) await this.skip();
+      else await this.remote.next();
+      await this.updatePlaybackState();
+      return "skipped-playing-track";
     }
 
-    if (!trackURL) return false;
-    const trackIndex = this.queue.findIndex((track) => track.url === trackURL);
-    if (trackIndex !== -1) {
-      return await this.removeWithIndex(trackIndex);
+    const track = this.queue[index];
+    if (track.votes.includes(profileId)) {
+      track.votes = track.votes.filter((voter) => voter !== profileId);
+      return "withdrawn";
     }
-    return false;
+    track.votes.push(profileId);
+    if (!(await this.hasEnoughVotes(track.votes.length))) return "counted";
+    // The queue may have changed while the rules were read.
+    const current = this.queue.indexOf(track);
+    if (current === -1) return "counted";
+    this.queue.splice(current, 1);
+    return "skipped-queued-track";
   }
 
-  async removeWithIndex(index: number) {
-    return this.queue.splice(index, 1).length !== 0;
+  private async hasEnoughVotes(votes: number) {
+    const settings = await this.catalog.liveRoom(this.id);
+    if (!settings?.rules.voteSkipping) return false;
+    const members = await this.catalog.memberCount(this.id);
+    if (members === 0) return false;
+    return (votes / members) * 100 >= settings.rules.voteSkippingPercentage;
   }
 
-  getHostSocket(): Socket | null {
-    return this.hostSocket;
+  /** Plays the next queued track, or asks the remote for its own next one. */
+  async skip(): Promise<Response<void>> {
+    const nextTrack = this.shiftQueue();
+    if (!nextTrack) return { data: null, error: "No track to skip to" };
+    if (this.platform.isClientSide()) return this.remote.playTrack(nextTrack.url);
+    return this.remote.next();
   }
 
   getQueue(): RoomJSONTrack[] {
     return [...this.queue];
   }
 
-  getRemote(): Remote | null {
-    return this.remote;
-  }
-
-  getStreamingService(): MusicPlatform {
-    return this.streamingService;
-  }
-
   size(): number {
     return this.queue.length;
   }
 
-  getConfig() {
-    return this.room.room_configurations;
+  getRemote(): Remote {
+    return this.remote;
   }
 
-  skipActualTrack() {
-    if (this.remote !== null) {
-      this.remote.next();
-    }
-  }
-
-  addToHistory(track: RoomJSONTrack) {
-    this.history.push(track);
+  getStreamingService(): MusicPlatform {
+    return this.platform;
   }
 
   getHistory(): RoomJSONTrack[] {
     return this.history;
   }
 
-  /**
-   * Add a vote to skip a track
-   * @param index index of music (-1 for actual playing track)
-   * @param userId voter uuid (It should be the user uuid automatically retrieved from the token in the future)
-   * @returns boolean : if the vote has been added or removed
-   */
-  addVoteSkip(index: number, userId: string) {
-    // If the index is -1, we are voting to skip the actual track
-    if (index === -1) {
-      if (!this.voteSkipActualTrack.includes(userId)) {
-        this.voteSkipActualTrack.push(userId);
-        return true;
-      }
-      this.voteSkipActualTrack = this.voteSkipActualTrack.filter(
-        (value) => value !== userId
-      );
-      return false;
+  /** A new track clears the votes to skip the previous one. */
+  setPlaybackState(newPlaybackState: PlayingJSONTrack | null) {
+    if (newPlaybackState?.url !== this.playbackState?.url) {
+      this.votesToSkipPlayingTrack.clear();
     }
-    // Range check of the index
-    if (index < 0 || index >= this.queue.length) return false;
-
-    const track = this.queue[index];
-    if (!track.votes) return false;
-
-    if (track.votes.includes(userId)) {
-      track.votes = track.votes.filter((value) => value !== userId);
-      return false;
-    }
-    track.votes.push(userId);
-    return true;
-  }
-
-  /**
-   * Verify if the track should be skiped and skip it if needed
-   * @param index index of music (-1 for actual)
-   * @returns  "actualTrackSkiped" | "queueTrackSkiped" | undefined if the track not skiped
-   */
-  async verifyVoteSkip(
-    index: number
-  ): Promise<"actualTrackSkiped" | "queueTrackSkiped" | undefined> {
-    const voteTrack = this.getVoteTrack(index);
-    const config = this.room.room_configurations;
-
-    if (!voteTrack || !config) return;
-    if (!config.vote_skipping) return;
-
-    const nbParticipant = this.participants.length;
-    const voteRatePercentage = (voteTrack.length / nbParticipant) * 100;
-
-    if (voteRatePercentage < config.vote_skipping_needed_percentage) return;
-
-    if (index === -1) {
-      this.skipActualTrack();
-      return "actualTrackSkiped";
-    }
-    this.removeWithIndex(index);
-    return "queueTrackSkiped";
-  }
-
-  /**
-   * Method to get the vote track of a specific track or the actual track
-   * @param index  index of music (-1 for actual)
-   * @returns uuid string of the voters
-   */
-  getVoteTrack(index: number): string[] | undefined {
-    if (index === -1) {
-      return this.voteSkipActualTrack;
-    }
-    return this.queue[index].votes;
-  }
-
-  /**
-   * Fetch the participants of the room & update the participants list
-   * @returns void
-   */
-  async updateParticipant() {
-    const { data } = await adminSupabase
-      .from("room_users")
-      .select("profile_id")
-      .eq("room_id", this.uuid);
-    if (!data) return;
-    this.participants = data.map((value) => value.profile_id);
-  }
-
-  setPlaybackState(newPlaybackState: typeof this.playbackState) {
     this.previousPlaybackState = this.playbackState;
     this.playbackState = newPlaybackState;
   }
 
-  getPlaybackState(): typeof this.playbackState {
+  getPlaybackState(): PlayingJSONTrack | null {
     return this.playbackState;
   }
 
-  getPreviousPlaybackState(): typeof this.previousPlaybackState {
+  getPreviousPlaybackState(): PlayingJSONTrack | null {
     return this.previousPlaybackState;
   }
 
+  /** Moves the next track from the queue to the history. */
   shiftQueue() {
     const result = this.queue.shift();
-    this.hostSocket?.nsp.emit("queue:update", Room.toJSON(this));
-
-    if (result) this.addToHistory(result);
-
+    if (result) this.history.push(result);
+    this.broadcastQueue();
     return result;
   }
 
   async updatePlaybackState() {
-    if (this.remote === null) return;
     const playbackState = await this.remote.getPlaybackState();
     if (playbackState.data === null) return;
 
     this.setPlaybackState(playbackState.data);
-    this.hostSocket?.nsp.emit("player:updatePlaybackState", playbackState);
+    this.broadcastPlaybackState(playbackState);
   }
 }

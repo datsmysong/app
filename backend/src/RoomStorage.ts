@@ -1,14 +1,13 @@
-import { Socket } from "socket.io";
+import type { RoomJSON } from "commons/backend-types";
+import type { Response } from "commons/socket.io-types";
+import type { LiveRooms } from "./lib/liveRooms";
 import Deezer from "./musicplatform/Deezer";
 import MusicPlatform from "./musicplatform/MusicPlatform";
 import SoundCloud from "./musicplatform/SoundCloud";
 import Spotify from "./musicplatform/Spotify";
 import { QueueableRemote } from "./musicplatform/remotes/Remote";
-import { adminSupabase } from "./lib/clients";
-import { server } from "./server";
 import Room from "./socketio/Room";
-import { RoomWithForeignTable } from "./socketio/RoomDatabase";
-import { Response } from "commons/socket.io-types";
+import type { RoomCatalog } from "./socketio/roomCatalog";
 
 export const STREAMING_SERVICES = {
   Spotify: "a2d17b25-d87e-42af-9e79-fd4df6b59222",
@@ -16,6 +15,8 @@ export const STREAMING_SERVICES = {
   Deezer: "4f619f5d-4028-4724-87c4-f440df4659fe",
 };
 const MUSIC_ENDING_SOON_DELAY = 10000;
+/** Remote players are asked at most this often, to spare their APIs. */
+const REMOTE_POLL_INTERVAL_MS = 5000;
 
 export function getMusicPlatform(serviceId: string): MusicPlatform | null {
   switch (serviceId) {
@@ -30,220 +31,166 @@ export function getMusicPlatform(serviceId: string): MusicPlatform | null {
   return null;
 }
 
-export default class RoomStorage {
-  private static singleton: RoomStorage;
-  private readonly data: Map<string, Room>;
-  private readonly startedTimer: Map<string, boolean>;
+export type RoomStorageDependencies = {
+  catalog: RoomCatalog;
+  platformFor: (serviceId: string) => MusicPlatform | null;
+  log?: { error(details: object, message: string): void };
+  pollIntervalMs?: number;
+};
 
-  private constructor() {
-    this.data = new Map();
-    this.startedTimer = new Map();
+/** The rooms playing in this process, and the timer that follows their players. */
+export default class RoomStorage implements LiveRooms {
+  private readonly rooms = new Map<string, Room>();
+  /** Rooms being opened, so that members connecting together share one. */
+  private readonly opening = new Map<string, Promise<Response<Room>>>();
+  /** Rooms whose player is being asked for its state. */
+  private readonly polling = new Set<string>();
+  /** Rooms whose track ends soon, with the timer that plays the next one. */
+  private readonly endingSoon = new Map<string, NodeJS.Timeout>();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly deps: RoomStorageDependencies) {}
+
+  start() {
+    this.timer ??= setInterval(
+      () => this.rooms.forEach((room) => this.poll(room)),
+      this.deps.pollIntervalMs ?? 1000
+    );
   }
 
-  startTimer() {
-    setInterval(async () => {
-      const allRooms = await RoomStorage.getRoomStorage().getRooms();
-      allRooms.forEach(async (room) => {
-        const remote = room.getRemote();
-        if (!remote) return;
-
-        const lastKnownPlaybackState = room.getPlaybackState();
-        // Avoid spamming REST APIs
-        if (
-          lastKnownPlaybackState !== null &&
-          !room.getStreamingService().isClientSide()
-        ) {
-          if (Date.now() - lastKnownPlaybackState.updated_at < 5000) return;
-        }
-
-        // Fetching newest playback state and sending it to the room
-        const newPlaybackStateResponse = await remote.getPlaybackState();
-        server.io
-          .of(`/room/${room.uuid}`)
-          .emit("player:updatePlaybackState", newPlaybackStateResponse);
-
-        const newPlaybackState = newPlaybackStateResponse.data;
-        room.setPlaybackState(newPlaybackState);
-
-        if (!newPlaybackState) {
-          if (
-            room.getQueue().length > 0 &&
-            room.getStreamingService().isClientSide()
-          ) {
-            const nextTrack = room.shiftQueue();
-            if (!nextTrack) return console.debug("No more tracks in the queue");
-            return remote.playTrack(nextTrack.url);
-          }
-
-          return console.debug("No music is playing");
-        }
-
-        const remainingTime =
-          newPlaybackState.duration - newPlaybackState.currentTime;
-        const hasTriggeredEndingSoonValue = this.startedTimer.get(room.uuid);
-
-        if (
-          remainingTime < MUSIC_ENDING_SOON_DELAY &&
-          !hasTriggeredEndingSoonValue &&
-          !(remote instanceof QueueableRemote)
-        ) {
-          console.debug(
-            `The track of the room ${room.uuid} is ending soon, and it doesn't support queueing`
-          );
-          this.startedTimer.set(room.uuid, true);
-
-          setTimeout(() => {
-            if (!newPlaybackStateResponse.data?.isPlaying)
-              return console.debug("The track is not playing anymore");
-            this.startedTimer.set(room.uuid, false);
-
-            const nextTrack = room.shiftQueue();
-            if (!nextTrack) return console.debug("No more tracks in the queue");
-
-            remote.playTrack(nextTrack.url);
-            console.debug(`The player will now play ${nextTrack.url}`);
-          }, remainingTime);
-        }
-
-        const previousPlaybackState = room.getPreviousPlaybackState();
-
-        // If the track has changed, we add the next track to the queue of the player
-        if (newPlaybackState.url != previousPlaybackState?.url) {
-          console.debug(`The track of room ${room.uuid} has changed`);
-
-          if (remote instanceof QueueableRemote) {
-            let nextTrack = room.getQueue().at(0);
-
-            /* If the track that just started playing is the next track in the queue,
-             * that means the streaming service has started playing it, most likely because
-             * the previous track ended so we can remove it from the queue
-             */
-            if (nextTrack?.url === newPlaybackState.url) {
-              room.shiftQueue();
-              nextTrack = room.getQueue().at(0);
-            }
-            if (!nextTrack) return console.debug("No more tracks in the queue");
-
-            remote.addToQueue(nextTrack.url);
-            console.debug(`Just added ${nextTrack.url} to the queue`);
-          }
-        }
-      });
-    }, 1000);
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.endingSoon.forEach((timer) => clearTimeout(timer));
+    this.endingSoon.clear();
   }
 
-  static getRoomStorage(): RoomStorage {
-    if (this.singleton === undefined) {
-      this.singleton = new RoomStorage();
-      this.singleton.startTimer();
+  /** The live room, opened from the database if it is not live yet. */
+  open(roomId: string): Promise<Response<Room>> {
+    const live = this.rooms.get(roomId);
+    if (live) return Promise.resolve({ data: live, error: null });
+
+    let opening = this.opening.get(roomId);
+    if (!opening) {
+      opening = this.load(roomId).finally(() => this.opening.delete(roomId));
+      this.opening.set(roomId, opening);
     }
-    return this.singleton;
+    return opening;
   }
 
-  async roomFromUuid(
-    rawUuid: string,
-    hostSocket: Socket | null
-  ): Promise<Response<Room>> {
-    const { data: remoteRoom } = await adminSupabase
-      .from("rooms")
-      .select("*, streaming_services(*), room_configurations(*)")
-      .eq("id", rawUuid)
-      .eq("is_active", true)
-      .single();
+  private async load(roomId: string): Promise<Response<Room>> {
+    const settings = await this.deps.catalog.liveRoom(roomId);
+    if (!settings) return { data: null, error: "Room not found" };
+    const platform = this.deps.platformFor(settings.serviceId);
+    if (!platform)
+      return { data: null, error: "This room's streaming service is not supported" };
 
-    if (!remoteRoom)
-      return {
-        data: null,
-        error: "Room not found",
-      };
+    const opened = await Room.open(roomId, platform, this.deps.catalog);
+    if (opened.data) this.rooms.set(roomId, opened.data);
+    return opened;
+  }
 
-    const parseRemote = parseRemoteRoom(remoteRoom);
-    if (!parseRemote)
-      return {
-        data: null,
-        error: "Error parsing remote room",
-      };
-    const { musicPlatform, roomWithConfig } = parseRemote;
+  getRoom(roomId: string): Room | null {
+    return this.rooms.get(roomId) ?? null;
+  }
 
-    return Room.getOrCreate(
-      this,
-      remoteRoom.id,
-      musicPlatform,
-      hostSocket,
-      roomWithConfig
+  snapshot(roomId: string): RoomJSON | null {
+    return this.rooms.get(roomId)?.toJSON() ?? null;
+  }
+
+  playedTracks(roomId: string) {
+    return (this.rooms.get(roomId)?.getHistory() ?? []).map(
+      ({ url, addedBy }) => ({ url, addedBy })
     );
   }
 
-  async roomFromCode(
-    code: string,
-    hostSocket: Socket
-  ): Promise<Response<Room>> {
-    const { data: remoteRoom } = await adminSupabase
-      .from("rooms")
-      .select("*, streaming_services(*), room_configurations(*)")
-      .eq("code", code)
-      .eq("is_active", true)
-      .single();
-
-    if (!remoteRoom)
-      return {
-        data: null,
-        error: "Room not found",
-      };
-
-    const parseRemote = parseRemoteRoom(remoteRoom);
-    if (!parseRemote)
-      return {
-        data: null,
-        error: "Error parsing remote room",
-      };
-    const { musicPlatform, roomWithConfig } = parseRemote;
-
-    return Room.getOrCreate(
-      this,
-      remoteRoom.id,
-      musicPlatform,
-      hostSocket,
-      roomWithConfig
-    );
+  /** Ends the room for everyone connected, and forgets it. */
+  close(roomId: string) {
+    this.rooms.get(roomId)?.end();
+    this.rooms.delete(roomId);
+    clearTimeout(this.endingSoon.get(roomId));
+    this.endingSoon.delete(roomId);
   }
 
-  async getRooms(): Promise<Room[]> {
-    return [...this.data.values()];
+  /** Follows one room's player. A room still waiting for its player is skipped. */
+  private async poll(room: Room) {
+    if (this.polling.has(room.id)) return;
+    this.polling.add(room.id);
+    try {
+      await this.followPlayer(room);
+    } catch (error) {
+      (this.deps.log ?? console).error(
+        { err: error, roomId: room.id },
+        "Following the room's player failed"
+      );
+    } finally {
+      this.polling.delete(room.id);
+    }
   }
 
-  addRoom(room: Room) {
-    this.data.set(room.uuid, room);
-  }
+  private async followPlayer(room: Room) {
+    const remote = room.getRemote();
 
-  removeRoomByUuid(uuid: string) {
-    this.data.delete(uuid);
-  }
+    const lastKnownPlaybackState = room.getPlaybackState();
+    if (
+      lastKnownPlaybackState !== null &&
+      !room.getStreamingService().isClientSide() &&
+      Date.now() - lastKnownPlaybackState.updated_at < REMOTE_POLL_INTERVAL_MS
+    ) {
+      return;
+    }
 
-  removeRoom(room: Room) {
-    this.data.delete(room.uuid);
-  }
+    const newPlaybackStateResponse = await remote.getPlaybackState();
+    // The room may have ended while its player answered.
+    if (this.rooms.get(room.id) !== room) return;
+    room.broadcastPlaybackState(newPlaybackStateResponse);
 
-  getRoom(activeRoomId: string): Room | null {
-    return this.data.get(activeRoomId) ?? null;
+    const newPlaybackState = newPlaybackStateResponse.data;
+    room.setPlaybackState(newPlaybackState);
+
+    if (!newPlaybackState) {
+      if (room.size() > 0 && room.getStreamingService().isClientSide()) {
+        const nextTrack = room.shiftQueue();
+        if (nextTrack) await remote.playTrack(nextTrack.url);
+      }
+      return;
+    }
+
+    const remainingTime =
+      newPlaybackState.duration - newPlaybackState.currentTime;
+
+    if (
+      remainingTime < MUSIC_ENDING_SOON_DELAY &&
+      !this.endingSoon.has(room.id) &&
+      !(remote instanceof QueueableRemote)
+    ) {
+      this.endingSoon.set(
+        room.id,
+        setTimeout(() => {
+          this.endingSoon.delete(room.id);
+          if (!newPlaybackState.isPlaying) return;
+
+          const nextTrack = room.shiftQueue();
+          if (nextTrack) remote.playTrack(nextTrack.url);
+        }, remainingTime)
+      );
+    }
+
+    const previousPlaybackState = room.getPreviousPlaybackState();
+
+    // When the track changes, the next one goes to the player's own queue.
+    if (
+      newPlaybackState.url !== previousPlaybackState?.url &&
+      remote instanceof QueueableRemote
+    ) {
+      let nextTrack = room.getQueue().at(0);
+
+      // The player started the track it had queued: it is no longer next.
+      if (nextTrack?.url === newPlaybackState.url) {
+        room.shiftQueue();
+        nextTrack = room.getQueue().at(0);
+      }
+      if (nextTrack) await remote.addToQueue(nextTrack.url);
+    }
   }
 }
-
-const parseRemoteRoom = (remoteRoom: RoomWithForeignTable | null) => {
-  if (remoteRoom === null || !remoteRoom.streaming_services) {
-    return null;
-  }
-  const { streaming_services: streamingService, ...roomWithConfig } =
-    remoteRoom;
-
-  const musicPlatform = getMusicPlatform(streamingService?.service_id);
-
-  if (!musicPlatform || !roomWithConfig) {
-    return null;
-  }
-
-  return {
-    musicPlatform,
-    roomWithConfig,
-  };
-};
