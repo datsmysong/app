@@ -8,7 +8,6 @@ import {
   ServerToClientEvents,
 } from "commons/socket.io-types";
 import { config } from "dotenv";
-import fastifySocketIO from "fastify-socket.io";
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
 import AuthCallbackBindSpotifyGET from "./route/AuthCallbackBindSpotifyGET";
@@ -26,7 +25,7 @@ import RecentMusicsGET from "./route/RecentMusicsGET";
 import onRoomWSConnection from "./socketio/RoomIO";
 import * as Sentry from "@sentry/node";
 
-config({ path: ".env.local" });
+config({ path: ".env.local", quiet: true });
 
 /**
  * If we set the CORS origin to ["*"], it tells the client that all origins are accepted
@@ -54,22 +53,53 @@ Sentry.init({
   environment: process.env.NODE_ENV,
   enabled: process.env.NODE_ENV === "production",
   debug: process.env.NODE_ENV === "development",
+  // Before v11 the SDK attached no stack trace to captured messages.
+  attachStacktrace: false,
+  // v11 collects cookies, request bodies and user IPs unless told otherwise.
+  // Session cookies and request bodies must not leave the server, so this
+  // keeps the restrictive baseline the v11 migration guide documents.
+  dataCollection: {
+    userInfo: false,
+    cookies: false,
+    httpHeaders: {
+      request: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+      response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    },
+    httpBodies: [],
+    // `code` keeps the OAuth authorization codes the callbacks receive.
+    urlQueryParams: {
+      deny: ["forwarded", "-ip", "remote-", "via", "-user", "code"],
+    },
+    genAI: { inputs: false, outputs: false },
+    databaseQueryData: false,
+    queues: false,
+    graphQL: { document: false, variables: false },
+  },
+  // The Fastify integration puts the query string in `url.path`, which
+  // urlQueryParams does not filter.
+  beforeSendSpan: (span) => {
+    const path = span.attributes["url.path"];
+    if (typeof path === "string") {
+      span.attributes["url.path"] = path.split("?")[0];
+    }
+    return span;
+  },
 });
 
 // (!) This import should be done after the Sentry.init call
 import fastify from "fastify";
 
 export const server = fastify({
-  ignoreTrailingSlash: true,
-  ignoreDuplicateSlashes: true,
+  routerOptions: {
+    ignoreTrailingSlash: true,
+    ignoreDuplicateSlashes: true,
+  },
   logger: {
     transport: {
       target: "pino-pretty",
     },
   },
 });
-
-Sentry.setupFastifyErrorHandler(server);
 
 if (!process.env.SUPABASE_URL || !process.env.SERVICE_ROLE) {
   throw new Error(
@@ -130,12 +160,26 @@ export const spotify = SpotifyApi.withClientCredentials(
   process.env.SPOTIFY_CLIENT_ID,
   process.env.SPOTIFY_CLIENT_SECRET
 );
-server.register(fastifySocketIO, {
-  cors: {
-    origin: corsOrigin(),
-    methods: ["GET", "POST"],
-    credentials: true,
-  },
+server.decorate(
+  "io",
+  new Server<ClientToServerEvents, ServerToClientEvents>(server.server, {
+    cors: {
+      origin: corsOrigin(),
+      methods: ["GET", "POST"],
+      credentials: true,
+    },
+  })
+);
+server.addHook("preClose", (done) => {
+  // Fastify waits for open connections before closing. Closing socket.io's
+  // engine drops every client, whichever namespace (such as /room/<id>) it
+  // joined or left.
+  server.io.engine.close();
+  done();
+});
+server.addHook("onClose", (instance, done) => {
+  instance.io.close();
+  done();
 });
 server.register(fastifyCookie, {
   secret: cookieSecret,

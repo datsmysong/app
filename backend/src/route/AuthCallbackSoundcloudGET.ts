@@ -12,7 +12,7 @@ export default async function AuthCallbackSoundcloudGET(
   request: FastifyRequest,
   response: FastifyReply
 ) {
-  const directUri = request.hostname;
+  const directUri = request.host;
   const baseUrl = getApiUrl(directUri);
 
   const code = (request.query as QueryParams).code;

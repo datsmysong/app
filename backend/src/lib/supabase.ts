@@ -1,7 +1,7 @@
-import { CookieSerializeOptions } from "@fastify/cookie";
 import { createServerClient } from "@supabase/ssr";
 import { Database } from "commons/database-types";
 import { FastifyReply, FastifyRequest } from "fastify";
+import { fastifyCookieMethods } from "./supabaseCookies";
 
 export default function createClient(context: {
   request: FastifyRequest;
@@ -17,25 +17,10 @@ export default function createClient(context: {
     process.env.SUPABASE_URL,
     process.env.SUPABASE_ANON_KEY,
     {
-      cookies: {
-        get: (key: string) => {
-          const cookies = context.request.cookies;
-          const cookie = cookies[key] ?? "";
-          return decodeURIComponent(cookie);
-        },
-        set: (key: string, value: string, options: CookieSerializeOptions) => {
-          if (!context.response) return;
-          context.response.cookie(key, encodeURIComponent(value), {
-            ...options,
-            sameSite: "lax",
-            httpOnly: true,
-          });
-        },
-        remove: (key: string, options: CookieSerializeOptions) => {
-          if (!context.response) return;
-          context.response.cookie(key, "", { ...options, httpOnly: true });
-        },
-      },
+      // The auth redirection page writes the PKCE code verifier unencoded, and
+      // sessions have always been stored unencoded too.
+      cookieEncoding: "raw",
+      cookies: fastifyCookieMethods(context),
     }
   );
 }

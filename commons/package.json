@@ -5,9 +5,9 @@
   "author": "datsmysong",
   "license": "MIT",
   "scripts": {
-    "generate-types": "echo \"[!] > If this fails, try running `npx supabase login` then run the command below manually\" && supabase gen types typescript --project-id 'ckalsdcwrofxvgxslwiv' --schema public > database-types.ts"
+    "generate-types": "echo \"[!] > If this fails, try running 'npx supabase login' then run the command below manually\" && supabase gen types --lang=typescript --remote=ckalsdcwrofxvgxslwiv --schema public > database-types.ts"
   },
   "devDependencies": {
-    "supabase": "^1.136.2"
+    "supabase": "^3.6.0"
   }
 }

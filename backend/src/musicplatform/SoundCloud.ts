@@ -1,12 +1,12 @@
 import { JSONTrack } from "commons/backend-types";
-import Soundcloud, { SoundcloudTrackV2 } from "soundcloud.ts";
+import Soundcloud, { SoundcloudTrack } from "soundcloud.ts";
 import Room from "../socketio/Room";
 import MusicPlatform from "./MusicPlatform";
 import { Remote } from "./remotes/Remote";
 import SoundCloudRemote from "./remotes/SoundCloudRemote";
 import { Response } from "commons/socket.io-types";
 
-function extractFromTrack(track: SoundcloudTrackV2) {
+function extractFromTrack(track: SoundcloudTrack) {
   if (track.user == null) return { title: "", artists: "" };
 
   const artists = track.user.username;
@@ -22,10 +22,10 @@ export default class SoundCloud extends MusicPlatform {
 
   constructor() {
     super(/(https?:\/\/soundcloud\.com\/[^?]+)(?:\?.*)?/i);
-    this.soundCloud = new Soundcloud({
-      clientId: process.env.SOUNDCLOUD_CLIENT_ID ?? "",
-      oauthToken: process.env.SOUNDCLOUD_CLIENT_SECRET ?? "",
-    });
+    this.soundCloud = new Soundcloud(
+      process.env.SOUNDCLOUD_CLIENT_ID ?? "",
+      process.env.SOUNDCLOUD_CLIENT_SECRET ?? ""
+    );
   }
 
   async getJsonTrack(id: string): Promise<JSONTrack | null> {
@@ -50,7 +50,7 @@ export default class SoundCloud extends MusicPlatform {
     return SoundCloudRemote.createRemote(this, room);
   }
 
-  toJSON(track: SoundcloudTrackV2): JSONTrack {
+  toJSON(track: SoundcloudTrack): JSONTrack {
     const { title, artists } = extractFromTrack(track);
 
     return {
