@@ -120,3 +120,23 @@ test("a direct client cannot pick its bucket", async () => {
 
   assert.equal((await direct("203.0.113.200")).statusCode, 429);
 });
+
+test("API responses carry security headers", async () => {
+  const { app } = testApp();
+  const { headers } = await app.inject({ url: "/health" });
+  assert.match(String(headers["content-security-policy"]), /default-src 'none'/);
+  assert.match(String(headers["content-security-policy"]), /frame-ancestors 'none'/);
+  assert.match(String(headers["strict-transport-security"]), /max-age=\d+/);
+  assert.equal(headers["x-content-type-options"], "nosniff");
+  assert.equal(headers["referrer-policy"], "no-referrer");
+  assert.equal(headers["x-frame-options"], "SAMEORIGIN");
+});
+
+test("OAuth pages may run their inline script but not be framed", async () => {
+  const { app } = testApp();
+  const { headers } = await app.inject({ url: "/auth/redirection" });
+  const policy = String(headers["content-security-policy"]);
+  assert.match(policy, /script-src 'unsafe-inline'/);
+  assert.match(policy, /frame-ancestors 'none'/);
+  assert.equal(headers["cross-origin-opener-policy"], undefined);
+});

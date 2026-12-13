@@ -1,5 +1,6 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifyCors from "@fastify/cors";
+import fastifyHelmet from "@fastify/helmet";
 import fastifyRateLimit from "@fastify/rate-limit";
 import {
   ClientToServerEvents,
@@ -17,7 +18,11 @@ import authRoutes from "./authRoutes";
 import { authenticateRequest, type Authenticator } from "./lib/auth-utils";
 import { isTrustedProxy } from "./lib/clientIp";
 import { HttpError } from "./lib/errors";
-import { authRouteOptions, defaultRateLimit } from "./lib/security";
+import {
+  apiHelmet,
+  authRouteOptions,
+  defaultRateLimit,
+} from "./lib/security";
 import type { LiveRooms } from "./lib/liveRooms";
 import type { Store } from "./lib/store";
 import type { FindTrack } from "./lib/tracks";
@@ -87,6 +92,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
 
   // Plugins hook into each route as it is declared, so they load before any route.
   app.register(fastifyRateLimit, defaultRateLimit);
+  app.register(fastifyHelmet, apiHelmet);
   app.register(fastifyCookie, {
     secret: deps.cookieSecret,
     hook: "onRequest",
