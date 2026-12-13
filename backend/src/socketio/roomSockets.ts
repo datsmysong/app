@@ -55,6 +55,17 @@ const JOIN_TIMEOUT_MS = 10_000;
 const MAX_MESSAGE_BYTES = 64 * 1024;
 /** When the server could not check who is calling. */
 const RETRY_AFTER_FAILURE_SECONDS = 5;
+/**
+ * A socket is verified once, at its handshake. Closing its connection after
+ * this long makes the client reconnect, with a fresh token, and be verified
+ * again, so that who left the room or signed out does not stay in it.
+ */
+const MAX_CONNECTION_AGE_MS = 10 * 60_000;
+/** Sockets that joined together do not all reconnect at the same moment. */
+const CONNECTION_AGE_JITTER_MS = 60_000;
+
+export const connectionAgeMs = () =>
+  MAX_CONNECTION_AGE_MS - Math.random() * CONNECTION_AGE_JITTER_MS;
 
 /** How the socket.io server guards its connections, before any namespace. */
 export function socketServerOptions(): Partial<ServerOptions> {
@@ -82,6 +93,8 @@ export type RoomSocketDependencies = {
   store: Store;
   liveRooms: LiveRooms;
   log: FastifyBaseLogger;
+  /** How long an admitted socket's connection may last. */
+  connectionAgeMs?: () => number;
 };
 
 /**
@@ -94,13 +107,42 @@ export function registerRoomSockets(io: RoomServer, deps: RoomSocketDependencies
 
   const rooms = io.of(ROOM_NAMESPACE);
   rooms.use(admitMembers(deps));
+  const superviseConnection = connectionSupervisor(
+    deps.connectionAgeMs ?? connectionAgeMs
+  );
   rooms.on("connection", (socket) => {
+    superviseConnection(socket);
     joinRoom(socket, deps).catch((error) => {
       deps.log.error({ err: error }, "Joining a room failed");
       socket.emit("room:error", "This room is unavailable, try again later");
       socket.disconnect();
     });
   });
+}
+
+/**
+ * Closes an admitted socket's connection once it is too old, and a connection
+ * left with no room after its client left one: socket.io only closes those
+ * that never joined any.
+ */
+function connectionSupervisor(maxAgeMs: () => number) {
+  const roomsJoined = new WeakMap<object, number>();
+
+  return (socket: TypedSocket) => {
+    const connection = socket.conn;
+    const roomsOn = () => roomsJoined.get(connection) ?? 0;
+    roomsJoined.set(connection, roomsOn() + 1);
+    const tooOld = setTimeout(() => connection.close(), maxAgeMs()).unref();
+
+    socket.once("disconnect", (reason) => {
+      clearTimeout(tooOld);
+      roomsJoined.set(connection, roomsOn() - 1);
+      if (roomsOn() > 0 || !reason.endsWith("namespace disconnect")) return;
+      setTimeout(() => {
+        if (roomsOn() === 0) connection.close();
+      }, JOIN_TIMEOUT_MS).unref();
+    });
+  };
 }
 
 function roomIdOf(socket: TypedSocket) {

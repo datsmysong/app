@@ -56,6 +56,8 @@ export interface AppDependencies {
   corsOrigins: (string | boolean)[];
   cookieSecret: string;
   logger?: FastifyServerOptions["logger"];
+  /** How long a room socket's connection may last before it is verified again. */
+  socketConnectionAgeMs?: () => number;
 }
 
 export function buildApp(deps: AppDependencies): FastifyInstance {
@@ -90,6 +92,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     store: deps.store,
     liveRooms: deps.liveRooms,
     log: app.log,
+    connectionAgeMs: deps.socketConnectionAgeMs,
   });
   app.addHook("preClose", (done) => {
     // Fastify waits for open connections before closing. Closing socket.io's

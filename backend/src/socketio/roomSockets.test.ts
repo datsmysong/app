@@ -7,6 +7,7 @@ import {
   type ClientSocket,
   eventsDuring,
   join,
+  type LiveRoomServer,
   liveRoomServer,
   nextEvent,
   refusal,
@@ -777,3 +778,43 @@ test("leaving the room drops the member's sockets at once", async (t) => {
   assert.ok(host.connected);
 });
 
+/** A client that reconnects on its own, sending the token it holds then. */
+function reconnectingClient(server: LiveRoomServer, token: () => string) {
+  return server.client(undefined, `/room/${ids.room}`, {
+    reconnection: true,
+    reconnectionDelay: 10,
+    reconnectionDelayMax: 10,
+    auth: (send: (auth: object) => void) => send({ token: token() }),
+  });
+}
+
+test("a socket is verified again once its connection is old", async (t) => {
+  const server = await liveRoomServer({ connectionAgeMs: 200 });
+  t.after(server.close);
+  const member = reconnectingClient(server, () => tokens.bob);
+  await join(member);
+
+  // The client reconnects on its own and is let in again.
+  const reason = nextEvent(member, "disconnect");
+  const rejoined = nextEvent<RoomJSON>(member, "queue:update", 2000);
+  assert.equal(await reason, "transport close");
+  assert.equal((await rejoined).currentActiveRoom, ids.room);
+
+  // Signed out since: the next reconnection is refused.
+  server.revoke(tokens.bob);
+  const refused = await nextEvent<Error & { data?: unknown }>(member, "connect_error", 2000);
+  assert.deepEqual(refused.data, { reason: "signed-out" });
+  member.disconnect();
+});
+
+test("a banned member stays in the room no longer than a connection lasts", async (t) => {
+  const server = await liveRoomServer({ connectionAgeMs: 200 });
+  t.after(server.close);
+  const member = reconnectingClient(server, () => tokens.bob);
+  await join(member);
+
+  server.members.set(ids.bob, { hasLeft: false, banned: true });
+  const refused = await nextEvent<Error & { data?: unknown }>(member, "connect_error", 2000);
+  assert.deepEqual(refused.data, { reason: "not-a-member" });
+  member.disconnect();
+});

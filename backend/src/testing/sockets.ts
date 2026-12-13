@@ -6,7 +6,13 @@ import type {
   ServerToClientEvents,
 } from "commons/socket.io-types";
 import type { AddressInfo } from "node:net";
-import { io as connect, Manager, type Socket } from "socket.io-client";
+import {
+  io as connect,
+  Manager,
+  type ManagerOptions,
+  type Socket,
+  type SocketOptions,
+} from "socket.io-client";
 import RoomStorage from "../RoomStorage";
 import type { RoomRules } from "../lib/store";
 import MusicPlatform from "../musicplatform/MusicPlatform";
@@ -14,7 +20,7 @@ import { QueueableRemote, type Remote } from "../musicplatform/remotes/Remote";
 import SoundCloudRemote from "../musicplatform/remotes/SoundCloudRemote";
 import type Room from "../socketio/Room";
 import type { RoomCatalog } from "../socketio/roomCatalog";
-import { ids, testApp } from "./fakes";
+import { fakeAuthenticator, ids, testApp } from "./fakes";
 
 export type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -132,7 +138,12 @@ export const defaultRules: RoomRules = {
 export async function liveRoomServer({
   player = "server",
   pollIntervalMs,
-}: { player?: "server" | "host-app"; pollIntervalMs?: number } = {}) {
+  connectionAgeMs,
+}: {
+  player?: "server" | "host-app";
+  pollIntervalMs?: number;
+  connectionAgeMs?: number;
+} = {}) {
   const platform = new FakePlatform(player);
   const rules = { ...defaultRules };
   const counts = { members: 2 };
@@ -150,7 +161,13 @@ export async function liveRoomServer({
     platformFor: () => platform,
     pollIntervalMs,
   });
-  const fakes = testApp({ liveRooms });
+  const revoked = new Set<string>();
+  const fakes = testApp({
+    liveRooms,
+    authenticate: fakeAuthenticator(revoked),
+    socketConnectionAgeMs:
+      connectionAgeMs === undefined ? undefined : () => connectionAgeMs,
+  });
   isActive = () => fakes.room.isActive;
 
   await fakes.app.listen({ port: 0, host: "127.0.0.1" });
@@ -166,14 +183,23 @@ export async function liveRoomServer({
     rules,
     counts,
     liveRooms,
+    /** Signs a token out: the auth provider no longer knows it. */
+    revoke(token: string) {
+      revoked.add(token);
+    },
     /** A client of the room namespace, not yet connected. */
-    client(auth: object | undefined, namespace = `/room/${ids.room}`) {
+    client(
+      auth: object | undefined,
+      namespace = `/room/${ids.room}`,
+      options: Partial<ManagerOptions & SocketOptions> = {}
+    ) {
       const socket: ClientSocket = connect(url + namespace, {
         auth: auth as Record<string, unknown>,
         transports: ["websocket"],
         reconnection: false,
         forceNew: true,
         autoConnect: false,
+        ...options,
       });
       sockets.push(socket);
       return socket;
