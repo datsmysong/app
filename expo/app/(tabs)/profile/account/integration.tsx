@@ -1,11 +1,12 @@
 import { BoundService, StreamingService } from "commons/database-types-utils";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 
 import Alert from "../../../../components/Alert";
 import { View } from "../../../../components/Themed";
+import Warning from "../../../../components/Warning";
 import Button from "../../../../components/ui/Button";
 import Chip from "../../../../components/ui/Chip";
 import { Subtitle } from "../../../../components/ui/typography/Paragraphs";
@@ -13,6 +14,11 @@ import { H2 } from "../../../../components/ui/typography/Titles";
 import { useAsyncError } from "../../../../lib/AsyncError";
 import { apiFetch } from "../../../../lib/api";
 import { bindServiceToAccount } from "../../../../lib/providerMethods";
+import {
+  asUnfinished,
+  linkMessages,
+  type Unfinished,
+} from "../../../../lib/unfinished";
 
 type BoundServiceId = Pick<BoundService, "service_id">;
 
@@ -45,6 +51,10 @@ export default function ProfileIntegration() {
   const [servicesData, setServicesData] = useState([] as StreamingService[]);
   const [boundServices, setBoundServices] = useState([] as BoundServiceId[]); // To know which services are bound to the currrent user
   const throwError = useAsyncError();
+  // A web link that could not finish comes back here with its reason.
+  const [unfinished, setUnfinished] = useState<Unfinished | null>(
+    asUnfinished(useLocalSearchParams().link_error)
+  );
 
   useEffect(() => {
     const fetchStreamingServicesData = async () => {
@@ -109,12 +119,21 @@ export default function ProfileIntegration() {
       });
   };
 
-  const bindService = (serviceName: string) => {
-    bindServiceToAccount(serviceName);
+  const bindService = async (serviceName: string) => {
+    setUnfinished(null);
+    setUnfinished(await bindServiceToAccount(serviceName));
   };
 
   return (
     <ScrollView contentContainerStyle={styles.page}>
+      {unfinished && (
+        <View style={styles.message}>
+          <Warning
+            variant={unfinished === "cancelled" ? "warning" : "error"}
+            label={linkMessages[unfinished]}
+          />
+        </View>
+      )}
       {servicesData &&
         servicesData.map((service: StreamingService) => {
           return (
@@ -169,6 +188,11 @@ const styles = StyleSheet.create({
     flexDirection: "column",
     alignItems: "center",
     gap: 24,
+  },
+
+  message: {
+    width: "100%",
+    maxWidth: 500,
   },
 
   image: {

@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/react-native";
 import { useFonts } from "expo-font";
-import { SplashScreen, Stack, router } from "expo-router";
+import { SplashScreen, Stack, router, usePathname } from "expo-router";
 import { IconContext } from "phosphor-react-native";
 import { useEffect } from "react";
 import { MenuProvider } from "react-native-popup-menu";
@@ -10,7 +10,7 @@ import ApplicationLoadingScreen from "../components/ApplicationLoadingScreen";
 import { View } from "../components/Themed";
 import { AccountHeader } from "../components/headers/AccountHeader";
 import Colors from "../constants/Colors";
-import { supabase } from "../lib/supabase";
+import { forgetSessionCookies, supabase } from "../lib/supabase";
 
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
@@ -72,6 +72,9 @@ function RootLayout() {
 }
 
 function RootLayoutNav() {
+  const pathname = usePathname();
+  useEffect(() => forgetSessionCookies(pathname), [pathname]);
+
   return (
     <View
       style={{

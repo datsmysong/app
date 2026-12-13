@@ -1,4 +1,4 @@
-import { Redirect, Tabs, useRouter } from "expo-router";
+import { Redirect, Tabs, useGlobalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { HouseLine, MusicNote, User, Users } from "phosphor-react-native";
 import { ReactNode, useEffect, useState } from "react";
@@ -10,6 +10,7 @@ import FriendHeader from "../../components/headers/FriendHeader";
 import { BigSubtitle } from "../../components/ui/typography/Paragraphs";
 import Colors from "../../constants/Colors";
 import { supabase } from "../../lib/supabase";
+import { asUnfinished } from "../../lib/unfinished";
 import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
 import { useUserFullProfile } from "../../lib/userProfile";
 
@@ -40,6 +41,7 @@ export default function TabLayout() {
 
   const user = useSupabaseUserHook();
   const router = useRouter();
+  const params = useGlobalSearchParams();
 
   const profile = useUserFullProfile();
 
@@ -73,7 +75,19 @@ export default function TabLayout() {
 
   if (user === undefined) return <ApplicationLoadingScreen />;
 
-  if (!user) return <Redirect href="/auth/" />;
+  // A web sign-in that could not finish lands on the home screen: the sign-in
+  // screen says why.
+  if (!user) {
+    const reason = asUnfinished(params.sign_in_error);
+    return (
+      <Redirect
+        href={{
+          pathname: "/auth",
+          params: reason ? { sign_in_error: reason } : {},
+        }}
+      />
+    );
+  }
 
   return (
     <Tabs

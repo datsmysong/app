@@ -10,6 +10,7 @@ import Button from "../../components/ui/Button";
 import { MediumSubtitle } from "../../components/ui/typography/Paragraphs";
 import { H2 } from "../../components/ui/typography/Titles";
 import { getParticipant, joinRoom } from "../../lib/room-utils";
+import { appPath, withReturnTo } from "../../lib/signInReturn";
 import { supabase } from "../../lib/supabase";
 import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
 import { getUserProfile } from "../../lib/userProfile";
@@ -136,7 +137,17 @@ export default function JoinPage() {
             </MediumSubtitle>
           </View>
           <View style={styles.actions}>
-            <Button block onPress={() => router.push("/auth")}>
+            <Button
+              block
+              onPress={() =>
+                router.push(
+                  withReturnTo(
+                    "/auth",
+                    appPath(`/join/${encodeURIComponent(roomCode)}`)
+                  )
+                )
+              }
+            >
               Se connecter
             </Button>
             {Platform.OS === "web" && (

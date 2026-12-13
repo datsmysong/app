@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { BadRequestError, ConflictError } from "../lib/errors";
+import { appPath } from "../lib/signInDestinations";
 
 export const registerSchema = {
   body: {
@@ -19,6 +20,8 @@ export const registerSchema = {
           { type: "string", minLength: 3, maxLength: 20 },
         ],
       },
+      // The screen of the app the confirmation email leads back to.
+      returnTo: { type: "string", maxLength: 512 },
     },
   },
 } as const;
@@ -28,22 +31,38 @@ type Body = {
   password: string;
   username: string;
   displayName?: string;
+  returnTo?: string;
 };
 
 const PASSWORD_MAX_BYTES = 72;
 
-/** The same answer whether or not the email already has an account. */
-const CHECK_YOUR_EMAIL = {
+/**
+ * What the person does next. It depends on the project's settings only, never
+ * on the address, so it says nothing about whether the email has an account.
+ */
+const CONFIRM_EMAIL = {
+  next: "confirm-email",
   message: "Confirm your account with the link sent to your email address",
 };
+const SIGN_IN = {
+  next: "sign-in",
+  message: "Your account is ready: sign in with your email and password",
+};
+const nextStep = (confirmEmail: boolean) =>
+  confirmEmail ? CONFIRM_EMAIL : SIGN_IN;
 
 export default async function AuthRegisterPOST(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  const { email, password, username, displayName } = request.body as Body;
+  const { email, password, username, displayName, returnTo } =
+    request.body as Body;
   if (Buffer.byteLength(password, "utf8") > PASSWORD_MAX_BYTES) {
     throw new BadRequestError("Choose a password of at most 72 bytes");
+  }
+  const returnPath = returnTo === undefined ? "" : appPath(returnTo);
+  if (returnPath === null) {
+    throw new BadRequestError("This address is not the app's");
   }
   const store = request.server.store;
 
@@ -51,7 +70,7 @@ export default async function AuthRegisterPOST(
     throw new ConflictError("This username is taken");
   }
 
-  const signUp = await signUpWithEmail(email, password);
+  const signUp = await signUpWithEmail(email, password, returnPath);
   if (signUp.outcome === "refused") {
     request.log.warn({ reason: signUp.reason }, "Supabase refused a sign-up");
     throw new BadRequestError("Registration failed");
@@ -60,7 +79,7 @@ export default async function AuthRegisterPOST(
     signUp.outcome === "email-taken" ||
     (await store.profileIdForAccount(signUp.accountId))
   ) {
-    return reply.send(CHECK_YOUR_EMAIL);
+    return reply.send(nextStep(await emailConfirmationRequired()));
   }
 
   const created = await store.createProfile({
@@ -72,7 +91,23 @@ export default async function AuthRegisterPOST(
     // Signing up again with another username finishes this account.
     throw new ConflictError("This username is taken");
   }
-  return reply.send(CHECK_YOUR_EMAIL);
+  return reply.send(nextStep(await emailConfirmationRequired()));
+}
+
+/**
+ * Whether new accounts confirm their email first, from Supabase's public
+ * settings. When they cannot be read in time, the app asks for a
+ * confirmation that may not be needed, rather than a sign-in that would fail.
+ */
+async function emailConfirmationRequired(): Promise<boolean> {
+  const response = await fetch(`${process.env.SUPABASE_URL}/auth/v1/settings`, {
+    headers: { apikey: process.env.SUPABASE_ANON_KEY ?? "" },
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => null);
+  const settings = (await response?.json().catch(() => null)) as {
+    mailer_autoconfirm?: unknown;
+  } | null;
+  return settings?.mailer_autoconfirm !== true;
 }
 
 const EMAIL_TAKEN_CODES = new Set(["user_already_exists", "email_exists"]);
@@ -88,7 +123,8 @@ type SignUpResult =
  */
 async function signUpWithEmail(
   email: string,
-  password: string
+  password: string,
+  returnPath: string
 ): Promise<SignUpResult> {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
     throw new Error("Missing SUPABASE_URL or SUPABASE_ANON_KEY");
@@ -107,10 +143,15 @@ async function signUpWithEmail(
   const { data, error } = await visitor.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: process.env.FRONTEND_URL },
+    options: {
+      emailRedirectTo: returnPath
+        ? process.env.FRONTEND_URL?.replace(/\/+$/, "") + returnPath
+        : process.env.FRONTEND_URL,
+    },
   });
-  // With email confirmation off, Supabase says so; with it on, it answers
-  // with a made-up user that has no identity, so that the address stays private.
+  // Supabase says so unless both email and phone confirmations are on; then
+  // it answers with a made-up user that has no identity, so that the address
+  // stays private.
   if (error?.code && EMAIL_TAKEN_CODES.has(error.code)) {
     return { outcome: "email-taken" };
   }

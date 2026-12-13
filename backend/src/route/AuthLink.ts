@@ -10,13 +10,19 @@ import { BadRequestError } from "../lib/errors";
 import {
   authorizeUrl,
   exchangeCode,
+  LinkRefusedError,
   linkableServices,
   serviceIds,
   type LinkableService,
 } from "../lib/linkProviders";
 import { randomToken } from "../lib/oneTimeStore";
 import { redirectCarryingSecret, signInRouteOptions } from "../lib/security";
-import { appDestination } from "../lib/signInDestinations";
+import {
+  appDestination,
+  declinedOrFailed,
+  returnUnfinished,
+  type Unfinished,
+} from "../lib/signInDestinations";
 
 // How a link travels from its start to its binding: lib/accountLinks.ts.
 
@@ -67,28 +73,49 @@ export const linkCallbackOptions = {
       properties: {
         code: { type: "string", maxLength: 2048 },
         state: { type: "string", maxLength: 256 },
+        // Set by the provider when the person or the provider refused.
+        error: { type: "string", maxLength: 256 },
       },
     },
   },
 };
 
+// Without a flow, nothing says which app to go back to.
 const unknownLink = () =>
   new BadRequestError("This link has expired, start again from the app");
 
-/** Where the provider sends the browser back, for `service`. */
+/**
+ * Where the provider sends the browser back, for `service`. Once the flow is
+ * known, a link that cannot finish goes back to its app, saying why.
+ */
 export const AuthLinkCallbackGET =
   (service: LinkableService) =>
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const { code, state } = request.query as { code?: string; state?: string };
+      const { code, state, error } = request.query as {
+        code?: string;
+        state?: string;
+        error?: string;
+      };
       const flow = takeLinkFlow(request, reply, service, state);
       if (!flow) throw unknownLink();
-      // The person declined on the provider's page.
-      if (!code) return reply.redirect(flow.returnTo);
+      const unfinished = (reason: Unfinished) =>
+        returnUnfinished(reply, new URL(flow.returnTo), "link_error", reason);
+      if (!code) return unfinished(declinedOrFailed(error));
 
-      const tokens = await exchangeCode(service, {
-        code,
-        codeVerifier: flow.codeVerifier,
-      });
+      let tokens;
+      try {
+        tokens = await exchangeCode(service, {
+          code,
+          codeVerifier: flow.codeVerifier,
+        });
+      } catch (refusal) {
+        if (!(refusal instanceof LinkRefusedError)) throw refusal;
+        request.log.warn(
+          { service, providerStatus: refusal.providerStatus },
+          "The provider did not trade the link's code"
+        );
+        return unfinished("failed");
+      }
 
       if (flow.kind === "web") {
         await request.server.store.bindService(

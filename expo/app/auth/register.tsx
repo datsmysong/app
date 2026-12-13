@@ -1,4 +1,4 @@
-import { Link, router } from "expo-router";
+import { Link, router, useLocalSearchParams } from "expo-router";
 import { useForm, useWatch } from "react-hook-form";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
@@ -11,6 +11,8 @@ import {
   usernameRules,
 } from "../../constants/InputRules";
 import { apiEndpoint } from "../../lib/apiUrl";
+import { appPath, withReturnTo } from "../../lib/signInReturn";
+import { supabase } from "../../lib/supabase";
 
 type FormData = {
   username: string;
@@ -21,10 +23,11 @@ type FormData = {
 };
 
 export default function Register() {
+  const returnTo = appPath(useLocalSearchParams().returnTo);
   const {
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
     setError,
   } = useForm<FormData>({
     defaultValues: {
@@ -55,15 +58,29 @@ export default function Register() {
         password,
         username,
         displayName,
+        // The confirmation email leads back there on the web app.
+        ...(returnTo ? { returnTo } : {}),
       }),
     });
     if (data.status === 200) {
-      Alert.alert("Veuillez confirmer votre compte via le lien reçu par mail.");
-      return router.replace("/auth/");
+      const { next } = await data.json().catch(() => ({}));
+      if (next === "sign-in") {
+        // Email confirmation is off: once signed in, the auth layout opens
+        // `returnTo` or the home screen.
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (!error) return;
+      }
+      return router.replace(
+        withReturnTo("/auth/login", returnTo, {
+          notice: next === "sign-in" ? "account-ready" : "confirm-email",
+        })
+      );
     }
     if (data.status === 409) {
-      // Username already exists
-      setError("username", {
+      return setError("username", {
         message: "Ce nom d'utilisateur est déjà pris",
       });
     }
@@ -110,7 +127,7 @@ export default function Register() {
           rules={passwordRules}
           placeholder="Mon mot de passe robuste"
           errorMessage={errors.password && errors.password.message}
-          autoComplete="password"
+          autoComplete="new-password"
           secureTextEntry
         />
         <ControlledInput
@@ -127,11 +144,11 @@ export default function Register() {
           errorMessage={
             errors.confirmPassword && errors.confirmPassword.message
           }
-          autoComplete="current-password"
+          autoComplete="new-password"
           secureTextEntry
         />
 
-        <Button onPress={handleSubmit(onSubmit)} block>
+        <Button onPress={handleSubmit(onSubmit)} loading={isSubmitting} block>
           S'inscrire
         </Button>
         <View
@@ -142,7 +159,7 @@ export default function Register() {
             width: "100%",
           }}
         >
-          <Link href="/auth/login" replace>
+          <Link href={withReturnTo("/auth/login", returnTo)} replace>
             <Text style={{ ...styles.text, textAlign: "center" }}>
               Déjà un compte ? Connectez-vous !
             </Text>

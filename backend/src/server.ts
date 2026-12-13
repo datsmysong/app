@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/node";
 import { config } from "dotenv";
+import { withoutRequestQuery } from "./lib/loggableUrl";
 
 config({ path: ".env.local", quiet: true });
 
@@ -42,15 +43,15 @@ Sentry.init({
       response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
     },
     httpBodies: [],
-    // `code` keeps the OAuth authorization codes the callbacks receive.
-    urlQueryParams: {
-      deny: ["forwarded", "-ip", "remote-", "via", "-user", "code"],
-    },
+    // Sign-in callbacks receive codes, states, link ids and return addresses.
+    urlQueryParams: false,
     genAI: { inputs: false, outputs: false },
     databaseQueryData: false,
     queues: false,
     graphQL: { document: false, variables: false },
   },
+  beforeSend: withoutRequestQuery,
+  beforeSendTransaction: withoutRequestQuery,
   // The Fastify integration puts the query string in `url.path`, which
   // urlQueryParams does not filter.
   beforeSendSpan: (span) => {

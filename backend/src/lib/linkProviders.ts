@@ -12,14 +12,17 @@ export const serviceIds: Record<LinkableService, string> = {
   soundcloud: "c99631a2-f06c-4076-80c2-13428944c3a8",
 };
 
-/** The provider would not trade the code for tokens: details stay in the logs. */
+/**
+ * The provider would not trade the code for tokens, or could not be reached
+ * (`providerStatus` null): details stay in the logs.
+ */
 export class LinkRefusedError extends HttpError {
   constructor(
     service: LinkableService,
-    readonly providerStatus: number
+    readonly providerStatus: number | null
   ) {
     super(
-      providerStatus >= 500 ? 502 : 400,
+      providerStatus === null || providerStatus >= 500 ? 502 : 400,
       `${service === "spotify" ? "Spotify" : "SoundCloud"} did not accept the link, start again from the app`
     );
   }
@@ -81,25 +84,29 @@ const providers: Record<LinkableService, Provider> = {
       }),
     }),
   },
+  // https://developers.soundcloud.com/docs/api/guide#authentication
   soundcloud: {
     callbackPath: "/",
-    authorizeUrl: ({ state, redirectUri }) => {
-      const url = new URL("https://soundcloud.com/connect");
+    authorizeUrl: ({ state, codeVerifier, redirectUri }) => {
+      const url = new URL("https://secure.soundcloud.com/authorize");
       url.search = new URLSearchParams({
         client_id: process.env.SOUNDCLOUD_CLIENT_ID ?? "",
         redirect_uri: redirectUri,
         response_type: "code",
+        code_challenge: pkceChallenge(codeVerifier),
+        code_challenge_method: "S256",
         state,
       }).toString();
       return url;
     },
-    tokenRequest: ({ code, redirectUri }) => ({
-      url: "https://api.soundcloud.com/oauth2/token",
+    tokenRequest: ({ code, codeVerifier, redirectUri }) => ({
+      url: "https://secure.soundcloud.com/oauth/token",
       body: new URLSearchParams({
+        grant_type: "authorization_code",
         client_id: process.env.SOUNDCLOUD_CLIENT_ID ?? "",
         client_secret: process.env.SOUNDCLOUD_CLIENT_SECRET ?? "",
-        grant_type: "authorization_code",
         redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
         code,
       }),
     }),
@@ -138,7 +145,8 @@ export async function exchangeCode(
       accept: "application/json; charset=utf-8",
     },
     body: request.body,
-  });
+  }).catch(() => null);
+  if (!response) throw new LinkRefusedError(service, null);
   if (!response.ok) throw new LinkRefusedError(service, response.status);
 
   const token = (await response.json().catch(() => null)) as {

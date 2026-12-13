@@ -23,6 +23,7 @@ import {
 } from "./lib/auth-utils";
 import { createAccountLinks, type AccountLinks } from "./lib/accountLinks";
 import { isTrustedProxy } from "./lib/clientIp";
+import { LoggableUrlController, withLoggableUrls } from "./lib/requestLogs";
 import { HttpError, TooManyRequestsError } from "./lib/errors";
 import {
   apiHelmet,
@@ -75,7 +76,8 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       ignoreDuplicateSlashes: true,
     },
     trustProxy: isTrustedProxy,
-    logger: deps.logger ?? false,
+    logger: withLoggableUrls(deps.logger),
+    logController: new LoggableUrlController(),
   });
 
   app.decorate(

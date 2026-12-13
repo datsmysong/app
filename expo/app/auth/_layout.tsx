@@ -1,8 +1,18 @@
 import * as Linking from "expo-linking";
-import { Redirect, Stack, useRootNavigation, useRouter } from "expo-router";
-import { useEffect } from "react";
+import {
+  Stack,
+  useGlobalSearchParams,
+  useRootNavigation,
+  useRouter,
+} from "expo-router";
+import { useEffect, useState } from "react";
 
 import ApplicationLoadingScreen from "../../components/ApplicationLoadingScreen";
+import {
+  appPath,
+  stashReturnPath,
+  stashedReturnPath,
+} from "../../lib/signInReturn";
 import { supabase } from "../../lib/supabase";
 import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
 
@@ -12,6 +22,19 @@ export default function TabLayout() {
   const router = useRouter();
   const navigation = useRootNavigation();
   const url = Linking.useURL();
+  // Every screen of this stack carries `returnTo`; a web sign-in that left
+  // for the provider's page kept it in the tab instead.
+  const { returnTo } = useGlobalSearchParams();
+  const [stashed] = useState(stashedReturnPath);
+  const destination = appPath(returnTo) ?? stashed ?? "/(tabs)/";
+
+  // Once, as the person is signed in: the screen they go to has no
+  // `returnTo`, and this layout renders again on the way there.
+  useEffect(() => {
+    if (!user) return;
+    stashReturnPath(null);
+    router.replace(destination);
+  }, [user]);
 
   useEffect(() => {
     (async () => {
@@ -28,21 +51,21 @@ export default function TabLayout() {
         routes: state.routes.map((route) => ({ ...route, state: undefined })),
       });
 
+      // Once signed in, this layout redirects to the destination.
       const { error } = await supabase.auth.setSession({
         access_token: decodeURIComponent(access_token),
         refresh_token: decodeURIComponent(refresh_token),
       });
-
       if (error) {
-        return router.replace("/auth");
+        router.replace({
+          pathname: "/auth",
+          params: { sign_in_error: "failed" },
+        });
       }
-      router.replace("/(tabs)");
     })();
   }, [url]);
 
-  if (user === undefined) return <ApplicationLoadingScreen />;
-
-  if (user) return <Redirect href="/(tabs)/" />;
+  if (user !== null) return <ApplicationLoadingScreen />;
 
   return (
     <Stack>

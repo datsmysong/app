@@ -1,0 +1,7 @@
+# Read by Cloudflare Pages: https://developers.cloudflare.com/pages/configuration/redirects/
+# Pages answers a URL with no file of its own with the home page. The static
+# export makes one page per dynamic route, named after its parameter, so
+# /join/<code> needs this rule to get join/[roomCode].html. The pages under
+# (tabs), /rooms/<id>/… included, all render the same loading screen as the
+# home page, so the fallback already serves them correctly.
+/join/:roomCode /join/[roomCode] 200
