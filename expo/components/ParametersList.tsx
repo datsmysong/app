@@ -87,7 +87,7 @@ export default function ParametersList({
         <View style={styles.separator} />
         <View style={styles.inputLayout}>
           <Text style={styles.labelText}>
-            Durée maximale d'une musique{" "}
+            Durée maximale d'une musique (en secondes){" "}
             {!create && <Text style={{ color: "red" }}>*</Text>}
           </Text>
           <CustomTextInput
