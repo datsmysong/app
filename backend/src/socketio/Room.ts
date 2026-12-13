@@ -116,6 +116,14 @@ export default class Room {
     );
   }
 
+  /** Drops the sockets of a member who left the room. */
+  dropMember(profileId: string) {
+    for (const socket of this.socketsOf(profileId)) {
+      socket.emit("room:error", "You are no longer in this room");
+      socket.disconnect();
+    }
+  }
+
   /** How many more events `profileId` may send, across all their sockets. */
   budgetFor(profileId: string) {
     let budget = this.budgets.get(profileId);

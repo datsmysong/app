@@ -8,7 +8,7 @@ export default async function RoomLeavePOST(
   reply: FastifyReply
 ) {
   const { profileId } = caller(request);
-  const { store } = request.server;
+  const { store, liveRooms } = request.server;
 
   const { room, role } = await roleInRoomOrNotFound(store, request.params.id, profileId);
   if (role === "host")
@@ -16,5 +16,6 @@ export default async function RoomLeavePOST(
   if (role === "banned") throw new ForbiddenError("You are not in this room");
 
   await store.leaveRoom(room.id, profileId);
+  liveRooms.getRoom(room.id)?.dropMember(profileId);
   return reply.code(204).send();
 }

@@ -753,3 +753,27 @@ test("a member who left since joining cannot make the room look a link up", asyn
   assert.deepEqual(server.platform.lookups, []);
 });
 
+test("leaving the room drops the member's sockets at once", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  const otherDevice = server.client({ token: tokens.bob });
+  const host = server.client({ token: tokens.alice });
+  await join(member);
+  await join(otherDevice);
+  await join(host);
+
+  const errors = Promise.all([member, otherDevice].map((socket) => nextEvent(socket, "room:error")));
+  const response = await server.app.inject({
+    method: "POST",
+    url: `/room/${ids.room}/leave`,
+    headers: bearer(tokens.bob),
+  });
+  assert.equal(response.statusCode, 204);
+  assert.deepEqual(await errors, Array(2).fill("You are no longer in this room"));
+  await wait(50);
+  assert.equal(member.connected, false);
+  assert.equal(otherDevice.connected, false);
+  assert.ok(host.connected);
+});
+
