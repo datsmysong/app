@@ -33,8 +33,8 @@ const emailRules: RegisterOptions = {
 const passwordRules: RegisterOptions = {
   required: "Veuillez saisir votre mot de passe",
   minLength: {
-    value: 6,
-    message: "Le mot de passe doit contenir au moins 6 caractères",
+    value: 8,
+    message: "Le mot de passe doit contenir au moins 8 caractères",
   },
   validate: {
     hasNumber: (value) =>
