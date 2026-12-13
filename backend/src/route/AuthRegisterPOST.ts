@@ -37,9 +37,8 @@ type Body = {
 const PASSWORD_MAX_BYTES = 72;
 
 /**
- * What the person does next: the same whether or not the email already has
- * an account. Supabase tells which when email confirmation is off, so the
- * app may say so then.
+ * What the person does next. It depends on the project's settings only, never
+ * on the address, so it says nothing about whether the email has an account.
  */
 const CONFIRM_EMAIL = {
   next: "confirm-email",
@@ -80,7 +79,7 @@ export default async function AuthRegisterPOST(
     signUp.outcome === "email-taken" ||
     (await store.profileIdForAccount(signUp.accountId))
   ) {
-    return reply.send(nextStep(signUp.confirmEmail));
+    return reply.send(nextStep(await emailConfirmationRequired()));
   }
 
   const created = await store.createProfile({
@@ -92,14 +91,29 @@ export default async function AuthRegisterPOST(
     // Signing up again with another username finishes this account.
     throw new ConflictError("This username is taken");
   }
-  return reply.send(nextStep(signUp.confirmEmail));
+  return reply.send(nextStep(await emailConfirmationRequired()));
+}
+
+/**
+ * Whether new accounts confirm their email first, from Supabase's public
+ * settings. When they cannot be read, the app asks for a confirmation that
+ * may not be needed, rather than a sign-in that would fail.
+ */
+async function emailConfirmationRequired(): Promise<boolean> {
+  const response = await fetch(`${process.env.SUPABASE_URL}/auth/v1/settings`, {
+    headers: { apikey: process.env.SUPABASE_ANON_KEY ?? "" },
+  }).catch(() => null);
+  const settings = (await response?.json().catch(() => null)) as {
+    mailer_autoconfirm?: unknown;
+  } | null;
+  return settings?.mailer_autoconfirm !== true;
 }
 
 const EMAIL_TAKEN_CODES = new Set(["user_already_exists", "email_exists"]);
 
 type SignUpResult =
-  | { outcome: "signed-up"; accountId: string; confirmEmail: boolean }
-  | { outcome: "email-taken"; confirmEmail: boolean }
+  | { outcome: "signed-up"; accountId: string }
+  | { outcome: "email-taken" }
   | { outcome: "refused"; reason: string | undefined };
 
 /**
@@ -134,19 +148,13 @@ async function signUpWithEmail(
         : process.env.FRONTEND_URL,
     },
   });
-  // With email confirmation off, Supabase says so; with it on, it answers
-  // with a made-up user that has no identity, so that the address stays private.
+  // Supabase says so unless both email and phone confirmations are on; then
+  // it answers with a made-up user that has no identity, so that the address
+  // stays private.
   if (error?.code && EMAIL_TAKEN_CODES.has(error.code)) {
-    return { outcome: "email-taken", confirmEmail: false };
+    return { outcome: "email-taken" };
   }
   if (error || !data.user) return { outcome: "refused", reason: error?.code };
-  if (data.user.identities?.length === 0) {
-    return { outcome: "email-taken", confirmEmail: true };
-  }
-  // A session means the account is active already: confirmation is off.
-  return {
-    outcome: "signed-up",
-    accountId: data.user.id,
-    confirmEmail: !data.session,
-  };
+  if (data.user.identities?.length === 0) return { outcome: "email-taken" };
+  return { outcome: "signed-up", accountId: data.user.id };
 }

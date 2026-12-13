@@ -10,12 +10,18 @@ const signUpUrl = `${SUPABASE}/auth/v1/signup`;
 function supabaseSignUp(
   t: TestContext,
   existing: string[] = [],
-  { confirmEmail = true } = {}
+  {
+    confirmEmail = true,
+    // Supabase hides a taken address only when phone confirmation is on too.
+    confirmPhone = true,
+  } = {}
 ) {
   return fakeNetwork(t, {
+    [`${SUPABASE}/auth/v1/settings`]: () =>
+      json({ disable_signup: false, mailer_autoconfirm: !confirmEmail }),
     [signUpUrl]: ({ body }) => {
       const { email } = JSON.parse(body);
-      if (!confirmEmail && existing.includes(email)) {
+      if ((!confirmEmail || !confirmPhone) && existing.includes(email)) {
         return json({ error_code: "user_already_exists", msg: "User already registered" }, 422);
       }
       // With confirmation on, Supabase hides an existing address behind a
@@ -88,14 +94,44 @@ test("signing up says the same even with email confirmation off", async (t) => {
   assert.equal(fresh.json().next, "sign-in");
 });
 
+test("signing up says the same when Supabase gives a taken address away", async (t) => {
+  supabaseSignUp(t, ["taken@example.com"], { confirmPhone: false });
+  const { app } = testApp();
+  const fresh = await register(app, newPerson);
+  const taken = await register(app, { ...newPerson, email: "taken@example.com", username: "dave" });
+  assert.equal(taken.body, fresh.body);
+  assert.equal(fresh.json().next, "confirm-email");
+});
+
+test("signing up asks to confirm the email when Supabase's settings cannot be read", async (t) => {
+  fakeNetwork(t, {
+    [`${SUPABASE}/auth/v1/settings`]: () => json({ message: "unavailable" }, 503),
+    [signUpUrl]: () =>
+      json({
+        id: "account-of-carol",
+        aud: "authenticated",
+        identities: [{ id: "identity" }],
+        created_at: "2026-01-01T00:00:00Z",
+        app_metadata: {},
+        user_metadata: {},
+      }),
+  });
+  const { app } = testApp();
+  assert.equal((await register(app, newPerson)).json().next, "confirm-email");
+});
+
 test("the confirmation email leads back to the screen the person signed up from", async (t) => {
   const sent = supabaseSignUp(t);
   const { app } = testApp();
   await register(app, newPerson);
   await register(app, { ...newPerson, username: "carol2", returnTo: "/join/AB12?from=qr" });
-  const redirectTo = (i: number) => new URL(sent[i].url).searchParams.get("redirect_to");
-  assert.equal(redirectTo(0), "https://datsmysong.test");
-  assert.equal(redirectTo(1), "https://datsmysong.test/join/AB12?from=qr");
+  const redirectTo = sent
+    .filter((request) => request.url.startsWith(signUpUrl))
+    .map((request) => new URL(request.url).searchParams.get("redirect_to"));
+  assert.deepEqual(redirectTo, [
+    "https://datsmysong.test",
+    "https://datsmysong.test/join/AB12?from=qr",
+  ]);
 });
 
 test("a confirmation email only ever leads to the web app", async (t) => {
