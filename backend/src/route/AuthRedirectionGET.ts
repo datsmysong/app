@@ -59,7 +59,11 @@ if (verifier && /^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
 
 const scriptHash = createHash("sha256").update(script).digest("base64");
 
-/** Only this page's own script runs, so no URL can turn into code here. */
+/**
+ * Only this page's own script runs, so no URL can turn into code here. The
+ * page loads nothing from elsewhere, not even a font, so a proxy that ignores
+ * `no-transform` and rewrites one cannot break it.
+ */
 export const redirectionPageOptions = {
   config: { rateLimit: signInRateLimit },
   helmet: {
@@ -70,8 +74,7 @@ export const redirectionPageOptions = {
       directives: {
         defaultSrc: ["'none'"],
         scriptSrc: [`'sha256-${scriptHash}'`],
-        styleSrc: ["'unsafe-inline'", "https://fonts.googleapis.com"],
-        fontSrc: ["https://fonts.gstatic.com"],
+        styleSrc: ["'unsafe-inline'"],
         frameAncestors: ["'none'"],
         baseUri: ["'none'"],
         formAction: ["'none'"],
@@ -87,15 +90,17 @@ export const inertJson = (value: unknown) =>
     .replace(/>/g, "\\u003e")
     .replace(/&/g, "\\u0026");
 
+/**
+ * `data-cfasync="false"` keeps Cloudflare's Rocket Loader from deferring the
+ * script behind its own loader, which the policy blocks, should it ever
+ * ignore `no-transform`.
+ */
 const page = (settings: { target: string; verifierCookie: string }) => `<!doctype html>
 <html lang="fr">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Connexion</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500&display=swap" rel="stylesheet">
     <style>
       body {
         margin: 0;
@@ -118,7 +123,8 @@ const page = (settings: { target: string; verifierCookie: string }) => `<!doctyp
       }
       .central span {
         font-size: 24px;
-        font-family: 'Unbounded', sans-serif;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-weight: 500;
         max-width: 320px;
       }
       .loader {
@@ -144,6 +150,6 @@ const page = (settings: { target: string; verifierCookie: string }) => `<!doctyp
       </div>
     </div>
     <script type="application/json" id="settings">${inertJson(settings)}</script>
-    <script>${script}</script>
+    <script data-cfasync="false">${script}</script>
   </body>
 </html>`;

@@ -179,12 +179,30 @@ test("only the redirection page's own script may run", async () => {
     url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
   });
   const policy = String(response.headers["content-security-policy"]);
-  const script = response.body.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const script = pageScript(response.body);
   const hash = createHash("sha256").update(script).digest("base64");
   const scriptSrc = policy.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src"));
   assert.equal(scriptSrc, `script-src 'sha256-${hash}'`);
   assert.match(policy, /frame-ancestors 'none'/);
 });
+
+test("the redirection page reaches the browser as the server wrote it", async () => {
+  const { app } = testApp();
+  const response = await app.inject({
+    url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
+  });
+  assert.match(String(response.headers["cache-control"]), /\bno-transform\b/);
+  // Rocket Loader leaves this script alone even where a proxy rewrites HTML.
+  assert.match(response.body, /<script data-cfasync="false">/);
+  // Nothing to load from elsewhere, such as a font a proxy could move.
+  assert.doesNotMatch(response.body, /\b(?:href|src)=/);
+  assert.doesNotMatch(String(response.headers["content-security-policy"]), /https?:|font-src/);
+});
+
+/** The redirection page's only script that runs, as the browser reads it. */
+function pageScript(body: string) {
+  return body.match(/<script(?![^>]*\btype=)[^>]*>([\s\S]*?)<\/script>/)![1];
+}
 
 /** Runs the redirection page's script in a fake browser. */
 async function runRedirectionPage(fragment: string, protocol = "https:") {
@@ -193,7 +211,7 @@ async function runRedirectionPage(fragment: string, protocol = "https:") {
     url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
   });
   const settings = response.body.match(/id="settings">(.*?)<\/script>/)![1];
-  const script = response.body.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const script = pageScript(response.body);
   const cookies: string[] = [];
   const navigations: string[] = [];
   const elements: Record<string, { textContent: string; hidden?: boolean }> = {
