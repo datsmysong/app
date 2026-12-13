@@ -8,14 +8,17 @@ export default async function RoomIdGET(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { id: roomId } = request.params;
   const { store, liveRooms } = request.server;
 
-  const { role } = await roleInRoom(store, roomId, caller(request).profileId);
+  const { room, role } = await roleInRoom(
+    store,
+    request.params.id,
+    caller(request).profileId
+  );
   if (role !== "host" && role !== "member")
     throw new ForbiddenError("You are not in this room");
 
-  const snapshot = liveRooms.snapshot(roomId);
+  const snapshot = liveRooms.snapshot(room.id);
   if (!snapshot) throw new NotFoundError("This room is not playing");
   return reply.send(snapshot);
 }

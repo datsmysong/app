@@ -12,14 +12,17 @@ export default async function RoomGET(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { id: roomId } = request.params;
   const { store, findTrack } = request.server;
 
-  const { role } = await roleInRoom(store, roomId, caller(request).profileId);
+  const { room, role } = await roleInRoom(
+    store,
+    request.params.id,
+    caller(request).profileId
+  );
   if (role === "banned" || role === "stranger")
     throw new ForbiddenError("You are not in this room");
 
-  const summary = await store.roomSummary(roomId);
+  const summary = await store.roomSummary(room.id);
   if (!summary?.streamingService) throw new NotFoundError("Room not found");
 
   return reply.send(await processRoom(summary, findTrack));

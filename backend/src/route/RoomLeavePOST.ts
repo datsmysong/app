@@ -7,16 +7,15 @@ export default async function RoomLeavePOST(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { id: roomId } = request.params;
   const { profileId } = caller(request);
   const { store } = request.server;
 
-  const { role } = await roleInRoom(store, roomId, profileId);
+  const { room, role } = await roleInRoom(store, request.params.id, profileId);
   if (role === "host")
     throw new ForbiddenError("The host ends the room instead of leaving it");
   if (role !== "member" && role !== "former-member")
     throw new ForbiddenError("You are not in this room");
 
-  await store.leaveRoom(roomId, profileId);
+  await store.leaveRoom(room.id, profileId);
   return reply.code(204).send();
 }

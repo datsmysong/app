@@ -7,23 +7,22 @@ export default async function RoomEndPOST(
   request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { id: roomId } = request.params;
   const { store, liveRooms, io } = request.server;
 
   const { room, role } = await roleInRoom(
     store,
-    roomId,
+    request.params.id,
     caller(request).profileId
   );
   if (role !== "host") throw new ForbiddenError("Only the host can end the room");
   if (!room.isActive) throw new ConflictError("This room has already ended");
 
-  const outcome = await store.endRoom(roomId, liveRooms.playedTracks(roomId));
+  const outcome = await store.endRoom(room.id, liveRooms.playedTracks(room.id));
   if (outcome === "already-ended")
     throw new ConflictError("This room has already ended");
-  liveRooms.close(roomId);
+  liveRooms.close(room.id);
 
-  const namespace = io.of(`/room/${roomId}`);
+  const namespace = io.of(`/room/${room.id}`);
   namespace.emit("room:end");
   namespace.disconnectSockets();
 

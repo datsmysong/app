@@ -58,11 +58,14 @@ export function fakeStore() {
     async profileIdForAccount() {
       return null;
     },
+    // Like Postgres, which compares uuids whatever their case.
     async findRoom(roomId) {
-      return roomId === room.id ? { ...room } : null;
+      return roomId.toLowerCase() === room.id ? { ...room } : null;
     },
     async findRoomMember(roomId, profileId) {
-      return roomId === room.id ? (members.get(profileId) ?? null) : null;
+      return roomId.toLowerCase() === room.id
+        ? (members.get(profileId) ?? null)
+        : null;
     },
     async createRoom() {
       return { outcome: "created", roomId: ids.room };
@@ -96,10 +99,16 @@ export function fakeStore() {
   return { store, room, members, calls };
 }
 
-export function fakeLiveRooms(): LiveRooms & { closed: string[] } {
+/** Live rooms are keyed by the exact, lowercase room id. */
+export function fakeLiveRooms(): LiveRooms & {
+  closed: string[];
+  historyRead: string[];
+} {
   const closed: string[] = [];
+  const historyRead: string[] = [];
   return {
     closed,
+    historyRead,
     snapshot: (roomId) =>
       roomId === ids.room
         ? {
@@ -109,7 +118,10 @@ export function fakeLiveRooms(): LiveRooms & { closed: string[] } {
           voteSkipActualTrack: [],
         }
         : null,
-    playedTracks: () => [],
+    playedTracks: (roomId) => {
+      historyRead.push(roomId);
+      return [];
+    },
     close: (roomId) => closed.push(roomId),
   };
 }

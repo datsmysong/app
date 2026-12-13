@@ -13,7 +13,11 @@ export type RoomRole =
   | "banned"
   | "stranger";
 
-/** Throws `NotFoundError` when the room does not exist. */
+/**
+ * Throws `NotFoundError` when the room does not exist. The database matches
+ * room ids in any case, but live rooms and socket namespaces are keyed by the
+ * lowercase id: use the returned `room.id` for anything after this check.
+ */
 export async function roleInRoom(
   store: Store,
   roomId: string,
@@ -23,7 +27,7 @@ export async function roleInRoom(
   if (!room) throw new NotFoundError("Room not found");
   if (room.hostProfileId === profileId) return { room, role: "host" };
 
-  const member = await store.findRoomMember(roomId, profileId);
+  const member = await store.findRoomMember(room.id, profileId);
   if (!member) return { room, role: "stranger" };
   if (member.banned) return { room, role: "banned" };
   return { room, role: member.hasLeft ? "former-member" : "member" };

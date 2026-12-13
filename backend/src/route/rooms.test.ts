@@ -41,6 +41,20 @@ test("a room ends only for its host", async (t) => {
     assert.deepEqual(liveRooms.closed, [ids.room]);
   });
 
+  await t.test("an id in uppercase ends the live room too", async () => {
+    const { app, room, calls, liveRooms } = testApp();
+    const response = await app.inject({
+      method: "POST",
+      url: `/room/${ids.room.toUpperCase()}/end`,
+      headers: bearer(tokens.alice),
+    });
+    assert.equal(response.statusCode, 204);
+    assert.equal(room.isActive, false);
+    assert.equal(calls.endRoom[0][0], ids.room);
+    assert.deepEqual(liveRooms.historyRead, [ids.room]);
+    assert.deepEqual(liveRooms.closed, [ids.room]);
+  });
+
   await t.test("an ended room cannot end again", async () => {
     const { app, room } = testApp();
     room.isActive = false;
@@ -294,4 +308,24 @@ test("a room's live queue is for the people in it", async () => {
     (await app.inject({ url, headers: bearer(tokens.bob) })).statusCode,
     403
   );
+});
+
+test("every room route accepts its id in uppercase", async () => {
+  const { app, calls } = testApp();
+  const upper = ids.room.toUpperCase();
+
+  const live = await app.inject({ url: `/roomStorage/${upper}`, headers: bearer(tokens.bob) });
+  assert.equal(live.statusCode, 200);
+  assert.equal(live.json().currentActiveRoom, ids.room);
+
+  const summary = await app.inject({ url: `/room/${upper}`, headers: bearer(tokens.bob) });
+  assert.equal(summary.statusCode, 200);
+
+  const left = await app.inject({
+    method: "POST",
+    url: `/room/${upper}/leave`,
+    headers: bearer(tokens.bob),
+  });
+  assert.equal(left.statusCode, 204);
+  assert.deepEqual(calls.leaveRoom, [[ids.room, ids.bob]]);
 });
