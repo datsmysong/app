@@ -96,12 +96,13 @@ export default async function AuthRegisterPOST(
 
 /**
  * Whether new accounts confirm their email first, from Supabase's public
- * settings. When they cannot be read, the app asks for a confirmation that
- * may not be needed, rather than a sign-in that would fail.
+ * settings. When they cannot be read in time, the app asks for a
+ * confirmation that may not be needed, rather than a sign-in that would fail.
  */
 async function emailConfirmationRequired(): Promise<boolean> {
   const response = await fetch(`${process.env.SUPABASE_URL}/auth/v1/settings`, {
     headers: { apikey: process.env.SUPABASE_ANON_KEY ?? "" },
+    signal: AbortSignal.timeout(3000),
   }).catch(() => null);
   const settings = (await response?.json().catch(() => null)) as {
     mailer_autoconfirm?: unknown;
