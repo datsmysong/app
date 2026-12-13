@@ -1,13 +1,13 @@
-import { QueryData } from "@supabase/supabase-js/dist/module/lib/types";
+import type { QueryData } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { FlatList } from "react-native";
 
 import RoomHistoryInfoCard from "./RoomHistoryInfoCard";
 import { View } from "./Themed";
-import { Subtitle } from "./ui/typography/Paragraphs";
-import { H2 } from "./ui/typography/Titles";
 import { supabase } from "../lib/supabase";
 import { useUserProfile } from "../lib/userProfile";
+import { Subtitle } from "./ui/typography/Paragraphs";
+import { H2 } from "./ui/typography/Titles";
 
 const historyRoom = supabase
   .from("room_users")

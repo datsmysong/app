@@ -26,7 +26,7 @@ const SoundCloudPlayer = forwardRef<
   };
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<React.ComponentRef<typeof WebView>>(null);
 
   useEffect(() => {
     if (iframeRef.current) {
@@ -127,7 +127,8 @@ const SoundCloudPlayer = forwardRef<
     }
   };
 
-  const resolveCurrentStateRef = useRef<(data: Response<any>) => void>();
+  const resolveCurrentStateRef =
+    useRef<(data: Response<any>) => void>(undefined);
 
   useEffect(() => {
     resolveCurrentStateRef.current = resolveCurrentState;
