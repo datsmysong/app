@@ -29,8 +29,36 @@ export interface Store {
   streamingServices(): Promise<StreamingService[]>;
   boundServiceIds(profileId: string): Promise<string[]>;
   unbindService(profileId: string, serviceId: string): Promise<void>;
+  /** Replaces the profile's tokens for the service, if any. */
+  bindService(
+    profileId: string,
+    serviceId: string,
+    tokens: ServiceTokens
+  ): Promise<void>;
   recentTracks(profileId: string, limit: number): Promise<RecentTrack[]>;
+
+  isUsernameTaken(username: string): Promise<boolean>;
+  /** Gives an account its profile. */
+  createProfile(profile: NewProfile): Promise<CreateProfileResult>;
 }
+
+export type ServiceTokens = {
+  accessToken: string;
+  refreshToken: string;
+  /** ISO timestamp. */
+  expiresAt: string;
+};
+
+export type NewProfile = {
+  accountId: string;
+  nickname: string;
+  /** Null until the person picks one, for accounts made through a provider. */
+  username: string | null;
+};
+
+export type CreateProfileResult =
+  | { outcome: "created"; profileId: string }
+  | { outcome: "username-taken" };
 
 export type StoredRoom = {
   id: string;

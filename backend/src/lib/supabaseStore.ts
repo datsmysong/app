@@ -63,6 +63,18 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
     );
   }
 
+  async function isUsernameTaken(username: string) {
+    const rows = orThrow(
+      "Looking up the username",
+      await db
+        .from("user_profile")
+        .select("username")
+        .eq("username", username)
+        .limit(1)
+    );
+    return rows.length > 0;
+  }
+
   return {
     async profileIdForAccount(accountId) {
       const row = orThrow(
@@ -287,6 +299,45 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
           .eq("user_profile_id", profileId)
       );
       return rows.map((row) => row.service_id);
+    },
+
+    async bindService(profileId, serviceId, tokens) {
+      orThrow(
+        "Binding the service",
+        await db.from("bound_services").upsert({
+          user_profile_id: profileId,
+          service_id: serviceId,
+          access_token: tokens.accessToken,
+          refresh_token: tokens.refreshToken,
+          expires_in: tokens.expiresAt,
+        })
+      );
+    },
+
+    isUsernameTaken,
+
+    async createProfile({ accountId, nickname, username }) {
+      const profile = orThrow(
+        "Creating the profile",
+        await db.from("profile").insert({ nickname }).select("id").single()
+      );
+      const linked = await db.from("user_profile").insert({
+        account_id: accountId,
+        user_profile_id: profile.id,
+        username,
+      });
+      if (!linked.error) return { outcome: "created", profileId: profile.id };
+
+      // Leaves no profile that no account can reach.
+      await db.from("profile").delete().eq("id", profile.id);
+      if (
+        linked.error.code === UNIQUE_VIOLATION &&
+        username !== null &&
+        (await isUsernameTaken(username))
+      ) {
+        return { outcome: "username-taken" };
+      }
+      throw new StorageError("Creating the user profile", linked.error);
     },
 
     async unbindService(profileId, serviceId) {

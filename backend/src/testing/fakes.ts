@@ -1,9 +1,16 @@
 import "./env";
 import type { StreamingService } from "commons/database-types-utils";
 import { buildApp } from "../app";
+import type { AccountLinks } from "../lib/accountLinks";
 import type { LiveRooms } from "../lib/liveRooms";
 import { createAuthenticator, type Authenticator } from "../lib/auth-utils";
-import type { RoomRules, RoomSummary, Store } from "../lib/store";
+import type {
+  NewProfile,
+  RoomRules,
+  RoomSummary,
+  ServiceTokens,
+  Store,
+} from "../lib/store";
 import type { FindTrack } from "../lib/tracks";
 
 export const ids = {
@@ -36,7 +43,13 @@ export function fakeStore() {
     endRoom: [] as Parameters<Store["endRoom"]>[],
     leaveRoom: [] as Parameters<Store["leaveRoom"]>[],
     updateRoomConfiguration: [] as [string, RoomRules][],
+    createProfile: [] as NewProfile[],
   };
+  /** Bound services, keyed `profileId serviceId`. */
+  const bindings = new Map<string, ServiceTokens>();
+  const usernames = new Set(["alice", "bob"]);
+  /** Account id → profile id, for accounts that have a profile. */
+  const profiles = new Map<string, string>();
   const summary: RoomSummary = {
     name: "Soirée",
     createdAt: "2026-12-01T20:00:00Z",
@@ -55,8 +68,8 @@ export function fakeStore() {
   };
 
   const store: Store = {
-    async profileIdForAccount() {
-      return null;
+    async profileIdForAccount(accountId) {
+      return profiles.get(accountId) ?? null;
     },
     // Like Postgres, which compares uuids whatever their case.
     async findRoom(roomId) {
@@ -92,11 +105,27 @@ export function fakeStore() {
       return [ids.spotify];
     },
     async unbindService() {},
+    async bindService(profileId, serviceId, tokens) {
+      bindings.set(`${profileId} ${serviceId}`, tokens);
+    },
+    async isUsernameTaken(username) {
+      return usernames.has(username);
+    },
+    async createProfile(profile) {
+      calls.createProfile.push(profile);
+      if (profile.username !== null && usernames.has(profile.username)) {
+        return { outcome: "username-taken" };
+      }
+      if (profile.username !== null) usernames.add(profile.username);
+      const profileId = `profile-of-${profile.accountId}`;
+      profiles.set(profile.accountId, profileId);
+      return { outcome: "created", profileId };
+    },
     async recentTracks() {
       return [];
     },
   };
-  return { store, room, members, calls };
+  return { store, room, members, calls, bindings, usernames, profiles };
 }
 
 type FakeLiveRooms = LiveRooms & { closed: string[]; historyRead: string[] };
@@ -149,6 +178,7 @@ export function testApp(
     authenticate?: Authenticator;
     findTrack?: FindTrack;
     store?: Store;
+    accountLinks?: AccountLinks;
   } = {}
 ) {
   const fakes = fakeStore();
@@ -171,6 +201,7 @@ export function testApp(
       })),
     corsOrigins: ["https://datsmysong.app"],
     cookieSecret: "test-cookie-secret",
+    accountLinks: overrides.accountLinks,
   });
   return { app, ...fakes, liveRooms };
 }

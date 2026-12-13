@@ -1,92 +1,148 @@
-import { FastifyRequest, FastifyReply } from "fastify";
+import { createHash } from "node:crypto";
+import type { FastifyHelmetOptions } from "@fastify/helmet";
+import { FastifyReply, FastifyRequest } from "fastify";
+import { BadRequestError } from "../lib/errors";
+import { signInRateLimit } from "../lib/security";
+import { supabaseAuthorizeUrl } from "../lib/signInDestinations";
+import { verifierCookieName } from "../lib/supabaseCookies";
 
+/**
+ * The app opens this page with the Supabase sign-in URL in `redirect_url` and
+ * its PKCE verifier in the fragment, which never reaches a server. The page
+ * keeps the verifier in a cookie for `/auth/callback`, then moves on to
+ * Supabase. It needs the API's origin: that is where the callback reads it.
+ */
 export default function AuthRedirectionGET(
-  req: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply
 ) {
-  reply.header("Content-Type", "text/html");
-  reply.code(200).send(getReponseHTML());
+  const target = supabaseAuthorizeUrl(redirectUrlParameter(request.url));
+  if (!target) throw new BadRequestError("This sign-in link is not valid");
+
+  const settings = { target: target.href, verifierCookie: verifierCookieName() };
+  return reply.type("text/html").send(page(settings));
 }
 
-// return static html page with loader
-const getReponseHTML = () => {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  if (!supabaseUrl) throw new Error("Missing SUPABASE_URL");
-  const supabaseId = supabaseUrl.split(".")[0].split("//")[1];
-  return `
-  <html>
+/**
+ * Builds before this change sent the Supabase URL unencoded, so its own `&`
+ * split it across several parameters: like they expect, `redirect_url` runs
+ * to the end of the query string.
+ */
+function redirectUrlParameter(url: string): string | undefined {
+  const query = url.split("?").slice(1).join("?");
+  if (!query.startsWith("redirect_url=")) return undefined;
+  const value = query.slice("redirect_url=".length);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
 
-    <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <link rel="preconnect" href="https://fonts.googleapis.com">
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500&display=swap" rel="stylesheet">
-    </head>
+/** Reads nothing but the verifier from the URL, and only goes where the server said. */
+const script = `
+const settings = JSON.parse(document.getElementById("settings").textContent);
+const verifier = new URLSearchParams(location.hash.slice(1)).get("code_verifier");
+if (verifier && /^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = settings.verifierCookie + "=" + verifier +
+    "; Path=/auth/callback; Max-Age=600; SameSite=Lax" + secure;
+  location.replace(settings.target);
+} else {
+  document.getElementById("status").textContent =
+    "Ce lien de connexion n'est plus valide. Relancez la connexion depuis l'application.";
+  document.getElementById("loader").hidden = true;
+}
+`;
 
-    <body>
-        <div class="main">
-            <div class="central">
-                <span>Redirection en cours...</span>
-                <div class="loader"></div>
-            </div>
-        </div>
-    </body>
-    <style>
-        body {
-          margin: 0;
-          padding: 0;
-        }
-        .central span {
-            font-size: 24px;
-            font-family: 'Unbounded', sans-serif;
-            width: 220px;
-        }
-      
-        .main {
-            height: 100dvh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 0px 51px;
-        }
-      
-        .central {
-            width: 100%;
-            display: flex;
-            flex-direction: row;
-            align-items: center;
-            justify-content: space-between;
-        }
-      
-        .loader {
-            border: 4px solid #f3f3f3;
-            /* Light grey */
-            border-top: 4px solid #1a1a1a;
-            /* Blue */
-            border-radius: 50%;
-            width: 30px;
-            height: 30px;
-            animation: spin 2s linear infinite;
-        }
-      
-        @keyframes spin {
-            0% {
-                transform: rotate(0deg);
-            }
-          
-            100% {
-                transform: rotate(360deg);
-            }
-        }
-    </style>
-      
-    <script>
-      const url = window.location.href;
-      const code_verifier = url.split("#")[1].split("=")[1];
-      const redirect_url = url.split("redirect_url=")[1].split("#")[0];
-      document.cookie = "sb-${supabaseId}-auth-token-code-verifier=" + code_verifier + "; path=/";
-      // redirect to the redirect url
-      window.location.href = redirect_url;
-    </script>
-  </html>`;
+const scriptHash = createHash("sha256").update(script).digest("base64");
+
+/** Only this page's own script runs, so no URL can turn into code here. */
+export const redirectionPageOptions = {
+  config: { rateLimit: signInRateLimit },
+  helmet: {
+    // The sign-in popup keeps its opener, which the app's browser session watches.
+    crossOriginOpenerPolicy: false,
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'none'"],
+        scriptSrc: [`'sha256-${scriptHash}'`],
+        styleSrc: ["'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["https://fonts.gstatic.com"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'none'"],
+      },
+    },
+  } satisfies FastifyHelmetOptions,
 };
+
+/** JSON that cannot close the `<script>` element it sits in. */
+export const inertJson = (value: unknown) =>
+  JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+
+const page = (settings: { target: string; verifierCookie: string }) => `<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Connexion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500&display=swap" rel="stylesheet">
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      .main {
+        height: 100dvh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 0px 51px;
+      }
+      .central {
+        width: 100%;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .central span {
+        font-size: 24px;
+        font-family: 'Unbounded', sans-serif;
+        max-width: 320px;
+      }
+      .loader {
+        flex: none;
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #1a1a1a;
+        border-radius: 50%;
+        width: 30px;
+        height: 30px;
+        animation: spin 2s linear infinite;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="main">
+      <div class="central">
+        <span id="status">Redirection en cours...</span>
+        <div class="loader" id="loader"></div>
+      </div>
+    </div>
+    <script type="application/json" id="settings">${inertJson(settings)}</script>
+    <script>${script}</script>
+  </body>
+</html>`;

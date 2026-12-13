@@ -10,7 +10,7 @@ import {
   passwordRules,
   usernameRules,
 } from "../../constants/InputRules";
-import { getApiUrl } from "../../lib/apiUrl";
+import { apiEndpoint } from "../../lib/apiUrl";
 
 type FormData = {
   username: string;
@@ -45,9 +45,7 @@ export default function Register() {
   }: FormData) => {
     displayName = displayName ?? username;
 
-    const baseUrl = getApiUrl();
-
-    const data = await fetch(baseUrl + "/auth/register", {
+    const data = await fetch(apiEndpoint("/auth/register"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

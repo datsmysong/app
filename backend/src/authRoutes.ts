@@ -1,8 +1,10 @@
 import { FastifyInstance } from "fastify";
-import { signInPageOptions, signInRouteOptions } from "./lib/security";
-import AuthCallbackGET from "./route/AuthCallbackGET";
-import AuthRedirectionGET from "./route/AuthRedirectionGET";
-import AuthRegister from "./route/AuthRegisterPOST";
+import { signInRouteOptions } from "./lib/security";
+import AuthCallbackGET, { signInCallbackSchema } from "./route/AuthCallbackGET";
+import AuthRedirectionGET, {
+  redirectionPageOptions,
+} from "./route/AuthRedirectionGET";
+import AuthRegisterPOST, { registerSchema } from "./route/AuthRegisterPOST";
 
 // All routes prefixed with /auth
 export default function authRoutes(
@@ -10,27 +12,16 @@ export default function authRoutes(
   opts: unknown,
   done: () => void
 ) {
-  server.get("/callback", signInRouteOptions, AuthCallbackGET);
-  server.get("/redirection", signInPageOptions, AuthRedirectionGET);
+  server.get(
+    "/callback",
+    { ...signInRouteOptions, schema: signInCallbackSchema },
+    AuthCallbackGET
+  );
+  server.get("/redirection", redirectionPageOptions, AuthRedirectionGET);
   server.post(
     "/register",
-    {
-      ...signInRouteOptions,
-      schema: {
-        body: {
-          type: "object",
-          // Display name is optional
-          required: ["email", "password", "username"],
-          properties: {
-            email: { type: "string" },
-            password: { type: "string" },
-            username: { type: "string" },
-            displayName: { type: "string" },
-          },
-        },
-      },
-    },
-    AuthRegister
+    { ...signInRouteOptions, schema: registerSchema },
+    AuthRegisterPOST
   );
 
   done();

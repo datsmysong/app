@@ -26,3 +26,10 @@ export const getApiUrl = () => {
   const sliced = currentUrl.split("/").slice(2, 3).join("").split(":")[0];
   return "http://" + sliced + ":3000";
 };
+
+/**
+ * `path`, which starts with `/`, on the API. The configured address may end
+ * with `/`, and the backend's sign-in checks compare exact paths.
+ */
+export const apiEndpoint = (path: string) =>
+  getApiUrl().replace(/\/+$/, "") + path;

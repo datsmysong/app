@@ -1,12 +1,8 @@
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieMethodsServer } from "@supabase/ssr";
 import { Database } from "commons/database-types";
-import { FastifyReply, FastifyRequest } from "fastify";
-import { fastifyCookieMethods } from "./supabaseCookies";
 
-export default function createClient(context: {
-  request: FastifyRequest;
-  response: FastifyReply;
-}) {
+/** A Supabase client acting as the visitor, over the cookies it is given. */
+export default function createClient(cookies: CookieMethodsServer) {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
     throw new Error(
       "Missing SUPABASE_URL or SUPABASE_ANON_KEY environment variable"
@@ -20,7 +16,7 @@ export default function createClient(context: {
       // The auth redirection page writes the PKCE code verifier unencoded, and
       // sessions have always been stored unencoded too.
       cookieEncoding: "raw",
-      cookies: fastifyCookieMethods(context),
+      cookies,
     }
   );
 }

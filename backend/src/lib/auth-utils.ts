@@ -3,11 +3,10 @@ import {
   isAuthSessionMissingError,
   type SupabaseClient,
 } from "@supabase/supabase-js";
-import { FastifyReply, FastifyRequest } from "fastify";
+import { FastifyRequest } from "fastify";
 import { visitorKey } from "./clientIp";
 import { AuthenticationError, TooManyRequestsError } from "./errors";
 import "./fastifyDecorations";
-import createClient from "./supabase";
 
 /** Who is calling, once their access token has been checked by the auth provider. */
 export type VerifiedUser = { accountId: string; profileId: string };
@@ -185,22 +184,4 @@ export async function authenticateRequest(request: FastifyRequest) {
 export function caller(request: FastifyRequest): VerifiedUser {
   if (!request.verifiedUser) throw new AuthenticationError();
   return request.verifiedUser;
-}
-
-/**
- * The caller's profile id, from the Supabase session cookie. Only for the
- * OAuth callbacks a browser reaches by redirect, which cannot send a bearer
- * token. The token read from the cookie is still verified with the provider.
- */
-export async function getCurrentUser(
-  request: FastifyRequest,
-  response: FastifyReply
-): Promise<string> {
-  const supabase = createClient({ request, response });
-  const { data } = await supabase.auth.getSession();
-  const user = await request.server.authenticate(
-    data.session?.access_token,
-    visitorKey(request)
-  );
-  return user.profileId;
 }

@@ -1,9 +1,10 @@
-export const getApiUrl = (url: string): string => {
-  if (process.env.NODE_ENV === "development") {
-    if (!process.env.BACKEND_URL) throw new Error("Missing BACKEND_URL");
-    return process.env.BACKEND_URL;
-  }
-  return url.includes("exp://")
-    ? "http://" + url.split(":8081")[0].split("//")[1]
-    : "http://" + url.split(":8081")[0];
-};
+/**
+ * The API's public address, from configuration only. OAuth providers compare
+ * the `redirect_uri` of the token request with the one they were sent to, so
+ * it must never follow the request's `Host` or `X-Forwarded-Host`.
+ */
+export function backendUrl(): string {
+  const configured = process.env.BACKEND_URL;
+  if (!configured) throw new Error("Missing BACKEND_URL");
+  return configured.replace(/\/+$/, "");
+}
