@@ -1,7 +1,5 @@
 import { Stack, useCanGoBack, useRouter } from "expo-router";
-import ArrowLeft from "phosphor-react-native/src/icons/ArrowLeft";
-import House from "phosphor-react-native/src/icons/House";
-import LinkBreak from "phosphor-react-native/src/icons/LinkBreak";
+import { ArrowLeft, House, LinkBreak } from "phosphor-react-native";
 import { ScrollView, View } from "react-native";
 
 import Button from "../components/ui/Button";
