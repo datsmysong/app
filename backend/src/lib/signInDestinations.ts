@@ -17,6 +17,13 @@ function parse(raw: string | undefined): URL | null {
 }
 
 /**
+ * The path as the router matches it, which ignores duplicate and trailing
+ * slashes: a client whose API address ends with `/` calls `//auth/callback`.
+ */
+const routedPath = (url: URL) =>
+  url.pathname.replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
+
+/**
  * Where a sign-in or an account link may send the person back to: the web
  * app (a page in the same browser) or the native app (a deep link the auth
  * session hands back to it). Development adds Expo Go and local servers.
@@ -56,7 +63,7 @@ export function supabaseAuthorizeUrl(raw: string | undefined): URL | null {
   if (url.pathname !== "/auth/v1/authorize") return null;
 
   const callback = parse(url.searchParams.get("redirect_to") ?? undefined);
-  if (!callback || callback.pathname !== "/auth/callback") return null;
+  if (!callback || routedPath(callback) !== "/auth/callback") return null;
   // A phone in development reaches the API by its LAN address, whatever
   // BACKEND_URL says.
   if (!isDevelopment() && callback.origin !== new URL(backendUrl()).origin) {

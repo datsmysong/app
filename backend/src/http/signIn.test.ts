@@ -16,12 +16,15 @@ const FRONTEND = "https://datsmysong.test";
 const verifierCookie = "sb-127-auth-token-code-verifier";
 const verifier = "a".repeat(112);
 
-function authorizeUrl(redirectUrl = FRONTEND) {
-  const url = new URL(`${SUPABASE}/auth/v1/authorize`);
+function authorizeUrl(
+  redirectUrl = FRONTEND,
+  { callback = `${BACKEND}/auth/callback`, authorize = `${SUPABASE}/auth/v1/authorize` } = {}
+) {
+  const url = new URL(authorize);
   url.searchParams.set("provider", "google");
   url.searchParams.set(
     "redirect_to",
-    `${BACKEND}/auth/callback?redirect_url=${redirectUrl}&sb_flow_id=flow`
+    `${callback}?redirect_url=${redirectUrl}&sb_flow_id=flow`
   );
   url.searchParams.set("code_challenge", "challenge");
   url.searchParams.set("code_challenge_method", "s256");
@@ -52,6 +55,45 @@ test("the redirection page sends the browser on to Supabase only", async () => {
       response.body.match(/<script type="application\/json" id="settings">(.*?)<\/script>/)![1]
     );
     assert.deepEqual(settings, { target, verifierCookie });
+  }
+});
+
+/** Both forms the app sends `redirect_url` in: encoded, and unencoded from earlier builds. */
+const redirections = (target: string) => [
+  `/auth/redirection?redirect_url=${encodeURIComponent(target)}`,
+  `/auth/redirection?redirect_url=${target}`,
+];
+
+test("the redirection page accepts an API address written with extra slashes", async () => {
+  const { app } = testApp();
+  for (const callback of [
+    `${BACKEND}//auth/callback`,
+    `${BACKEND}/auth/callback/`,
+    `${BACKEND}/auth//callback`,
+  ]) {
+    for (const url of redirections(authorizeUrl(FRONTEND, { callback }))) {
+      const response = await app.inject({ url });
+      assert.equal(response.statusCode, 200, url);
+    }
+  }
+});
+
+test("the redirection page refuses other Supabase pages and other API paths", async () => {
+  const { app } = testApp();
+  const targets = [
+    authorizeUrl(FRONTEND, { authorize: `${SUPABASE}/auth/v1/authorize/extra` }),
+    authorizeUrl(FRONTEND, { authorize: `${SUPABASE}/auth/v1/authorizes` }),
+    authorizeUrl(FRONTEND, { authorize: `${SUPABASE}/v1/authorize` }),
+    authorizeUrl(FRONTEND, { callback: `${BACKEND}/auth/callbacks` }),
+    authorizeUrl(FRONTEND, { callback: `${BACKEND}/auth/callback/bind/spotify` }),
+    authorizeUrl(FRONTEND, { callback: `${BACKEND}/other/auth/callback` }),
+    authorizeUrl(FRONTEND, { callback: `${BACKEND}/auth/redirection` }),
+  ];
+  for (const target of targets) {
+    for (const url of redirections(target)) {
+      const response = await app.inject({ url });
+      assert.equal(response.statusCode, 400, url);
+    }
   }
 });
 
@@ -244,6 +286,19 @@ test("development also returns to Expo Go and local servers", async (t) => {
     });
     assert.equal(response.statusCode, 302, redirectUrl);
     assert.ok(String(response.headers.location).startsWith(redirectUrl), redirectUrl);
+  }
+});
+
+test("a sign-in comes back through the callback the API address leads to, slashes and all", async (t) => {
+  supabaseTokenEndpoint(t);
+  const { app } = testApp();
+  for (const path of ["//auth/callback", "/auth/callback/"]) {
+    const response = await app.inject({
+      url: `${BACKEND}${path}?code=code&redirect_url=${encodeURIComponent(FRONTEND)}`,
+      cookies: { [verifierCookie]: verifier },
+    });
+    assert.equal(response.statusCode, 302, path);
+    assert.match(String(response.headers.location), /#tokens=/, path);
   }
 });
 
