@@ -80,7 +80,7 @@ export const redirectionPageOptions = {
 };
 
 /** JSON that cannot close the `<script>` element it sits in. */
-const inertJson = (value: unknown) =>
+export const inertJson = (value: unknown) =>
   JSON.stringify(value)
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")

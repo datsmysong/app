@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import vm from "node:vm";
 import { serviceIds } from "../lib/linkProviders";
+import { inertJson } from "../route/AuthRedirectionGET";
 import {
   fakeNetwork,
   json,
@@ -95,6 +96,32 @@ test("the redirection page refuses other Supabase pages and other API paths", as
       assert.equal(response.statusCode, 400, url);
     }
   }
+});
+
+test("the redirection page sends the browser to Supabase over HTTPS only", async (t) => {
+  const previous = process.env.SUPABASE_URL;
+  t.after(() => {
+    process.env.SUPABASE_URL = previous;
+  });
+  const { app } = testApp();
+  for (const [supabase, status] of [
+    ["http://project.supabase.example", 400],
+    ["https://project.supabase.example", 200],
+  ] as const) {
+    process.env.SUPABASE_URL = supabase;
+    const target = authorizeUrl(FRONTEND, { authorize: `${supabase}/auth/v1/authorize` });
+    for (const url of redirections(target)) {
+      const response = await app.inject({ url });
+      assert.equal(response.statusCode, status, url);
+    }
+  }
+});
+
+test("the redirection page's settings cannot close their script element", () => {
+  const value = { target: "</script><script>alert(1)</script><!-- & -->" };
+  const json = inertJson(value);
+  assert.doesNotMatch(json, /[<>&]/);
+  assert.deepEqual(JSON.parse(json), value);
 });
 
 test("the redirection page refuses any other destination", async () => {
@@ -230,6 +257,18 @@ test("a sign-in never sends its session to another site", async (t) => {
     cookies: { [verifierCookie]: verifier },
   });
   assert.equal(smuggled.statusCode, 400);
+  for (const [first, second] of [
+    [FRONTEND, "https://evil.example"],
+    ["https://evil.example", FRONTEND],
+    [FRONTEND, FRONTEND],
+  ]) {
+    const duplicated = await app.inject({
+      url: `/auth/callback?code=code&redirect_url=${encodeURIComponent(first)}&redirect_url=${encodeURIComponent(second)}`,
+      cookies: { [verifierCookie]: verifier },
+    });
+    assert.equal(duplicated.statusCode, 400, `${first} then ${second}`);
+    assert.equal(duplicated.headers.location, undefined);
+  }
   assert.deepEqual(sent, [], "no code was traded");
 });
 
