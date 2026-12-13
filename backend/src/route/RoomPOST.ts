@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "../lib/auth-utils";
-import { ConflictError } from "../lib/errors";
+import { BadRequestError, ConflictError } from "../lib/errors";
 import { roomRulesSchema } from "./RoomConfigurationUpdatePOST";
 
 interface CreateRoomBody {
@@ -63,6 +63,8 @@ export default async function RoomPOST(
 
   if (result.outcome === "code-taken")
     throw new ConflictError("This room code is already used");
+  if (result.outcome === "unknown-service")
+    throw new BadRequestError("Unknown streaming service");
 
   return reply.code(201).send({ data: { room_id: result.roomId } });
 }

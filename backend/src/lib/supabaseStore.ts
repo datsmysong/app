@@ -106,6 +106,16 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
     },
 
     async createRoom(room) {
+      const service = orThrow(
+        "Reading the streaming service",
+        await db
+          .from("streaming_services")
+          .select("service_id")
+          .eq("service_id", room.serviceId)
+          .maybeSingle()
+      );
+      if (!service) return { outcome: "unknown-service" };
+
       const configuration = orThrow(
         "Creating the room settings",
         await db
@@ -148,8 +158,20 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
         .from("room_users")
         .insert({ room_id: roomId, profile_id: room.hostProfileId });
       if (host.error) {
-        await db.from("rooms").delete().eq("id", roomId);
-        await discardConfiguration();
+        const undone = await db.from("rooms").delete().eq("id", roomId);
+        if (undone.error) {
+          // The room still points at its settings: keep them, but free the code.
+          await db
+            .from("rooms")
+            .update({
+              code: null,
+              is_active: false,
+              ended_at: new Date().toISOString(),
+            })
+            .eq("id", roomId);
+        } else {
+          await discardConfiguration();
+        }
         throw new StorageError("Adding the host to the room", host.error);
       }
       return { outcome: "created", roomId };

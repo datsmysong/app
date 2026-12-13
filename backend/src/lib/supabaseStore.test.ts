@@ -44,8 +44,21 @@ const newRoom = {
   maxMusicDuration: 300,
 };
 
+const knownService = (table: string): Reply | null =>
+  table === "streaming_services"
+    ? { status: 200, body: [{ service_id: "service" }] }
+    : null;
+
+test("a room for an unknown streaming service writes nothing", async () => {
+  const { store, requests } = storeAnswering(() => ({ status: 200, body: [] }));
+
+  assert.deepEqual(await store.createRoom(newRoom), { outcome: "unknown-service" });
+  assert.deepEqual(requests, ["GET streaming_services"]);
+});
+
 test("a room whose code is taken leaves no settings behind", async () => {
   const { store, requests } = storeAnswering((method, table) => {
+    if (table === "streaming_services") return knownService(table)!;
     if (table === "room_configurations" && method === "POST")
       return { status: 201, body: { id: "configuration" } };
     if (table === "rooms") return { status: 409, body: { code: "23505", message: "duplicate" } };
@@ -54,6 +67,7 @@ test("a room whose code is taken leaves no settings behind", async () => {
 
   assert.deepEqual(await store.createRoom(newRoom), { outcome: "code-taken" });
   assert.deepEqual(requests, [
+    "GET streaming_services",
     "POST room_configurations",
     "POST rooms",
     "DELETE room_configurations",
@@ -62,6 +76,7 @@ test("a room whose code is taken leaves no settings behind", async () => {
 
 test("a room that fails to save leaves no settings behind", async () => {
   const { store, requests } = storeAnswering((method, table) => {
+    if (table === "streaming_services") return knownService(table)!;
     if (table === "room_configurations" && method === "POST")
       return { status: 201, body: { id: "configuration" } };
     if (table === "rooms") return failure("XX000");
@@ -72,18 +87,36 @@ test("a room that fails to save leaves no settings behind", async () => {
   assert.deepEqual(requests.slice(-1), ["DELETE room_configurations"]);
 });
 
-test("a room whose host cannot join is undone", async () => {
-  const { store, requests } = storeAnswering((method, table) => {
+const roomWhoseHostCannotJoin =
+  (onUndo: Reply) => (method: string, table: string) => {
+    if (table === "streaming_services") return knownService(table)!;
     if (method === "POST" && table === "room_configurations")
       return { status: 201, body: { id: "configuration" } };
     if (method === "POST" && table === "rooms")
       return { status: 201, body: { id: "room" } };
     if (method === "POST" && table === "room_users") return failure("XX000");
+    if (method === "DELETE" && table === "rooms") return onUndo;
     return { status: 204 };
-  });
+  };
+
+test("a room whose host cannot join is undone", async () => {
+  const { store, requests } = storeAnswering(roomWhoseHostCannotJoin({ status: 204 }));
 
   await assert.rejects(store.createRoom(newRoom), /Adding the host/);
   assert.deepEqual(requests.slice(-2), ["DELETE rooms", "DELETE room_configurations"]);
+});
+
+test("a room whose host cannot join, and that cannot be deleted, frees its code", async () => {
+  const closed: unknown[] = [];
+  const answer = roomWhoseHostCannotJoin(failure("XX000"));
+  const { store, requests } = storeAnswering((method, table, url, body) => {
+    if (method === "PATCH" && table === "rooms") closed.push(body);
+    return answer(method, table);
+  });
+
+  await assert.rejects(store.createRoom(newRoom), /Adding the host/);
+  assert.deepEqual(requests.slice(-2), ["DELETE rooms", "PATCH rooms"]);
+  assert.partialDeepStrictEqual(closed, [{ code: null, is_active: false }]);
 });
 
 const member = "00000000-0000-4000-8000-000000000b0b";

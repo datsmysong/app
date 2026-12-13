@@ -55,7 +55,8 @@ export type NewRoom = RoomRules & {
 
 export type CreateRoomResult =
   | { outcome: "created"; roomId: string }
-  | { outcome: "code-taken" };
+  | { outcome: "code-taken" }
+  | { outcome: "unknown-service" };
 
 export type EndRoomResult =
   | { outcome: "ended" }

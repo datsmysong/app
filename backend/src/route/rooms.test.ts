@@ -425,3 +425,18 @@ test("a room's vote skipping percentage is a whole number", async () => {
   });
   assert.equal(response.statusCode, 400);
 });
+
+test("a room for an unknown streaming service is refused", async () => {
+  const { store } = fakeStore();
+  const { app } = testApp({
+    store: { ...store, createRoom: async () => ({ outcome: "unknown-service" }) },
+  });
+  const response = await app.inject({
+    method: "POST",
+    url: "/rooms/create",
+    headers: bearer(tokens.alice),
+    payload: newRoom,
+  });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(response.json(), { error: "Unknown streaming service" });
+});
