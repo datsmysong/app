@@ -157,12 +157,22 @@ export default class Room {
     return { added: true };
   }
 
+  /**
+   * Whether a playback state request proves nothing plays. Spotify reports an
+   * idle player as an error; the host's own player only fails when it could
+   * not answer, which says nothing about what plays.
+   */
+  provesIdle(state: Response<PlayingJSONTrack | null>) {
+    if (state.data !== null) return false;
+    return state.error === null || !this.platform.isClientSide();
+  }
+
   private async startPlayingIfIdle(entry: RoomJSONTrack) {
     if (this.queue.length !== 1) return;
-    const { data: playing } = await this.remote.getPlaybackState();
+    const state = await this.remote.getPlaybackState();
     if (this.queue[0] !== entry) return;
 
-    if (playing === null) {
+    if (this.provesIdle(state)) {
       this.shiftQueue();
       const response = await this.remote.playTrack(entry.url);
       if (!response.error) await this.updatePlaybackState();
@@ -170,36 +180,36 @@ export default class Room {
     }
     // A queueable remote only ever holds the next track, so that the others
     // can still be voted out of the room's queue.
-    if (this.remote instanceof QueueableRemote) {
+    if (state.data !== null && this.remote instanceof QueueableRemote) {
       await this.remote.addToQueue(entry.url);
     }
   }
 
-  /** The host may remove any track; a member, the ones they added. */
-  removeAt(index: number, requester: RoomSocketData) {
-    if (!isIndex(index, this.queue.length)) return false;
-    const track = this.queue[index];
-    if (!this.mayRemove(track, requester)) return false;
-    this.queue.splice(index, 1);
-    return true;
+  /** The queued track at `index`, or null when there is none. */
+  trackAt(index: unknown): RoomJSONTrack | null {
+    return isIndex(index, this.queue.length) ? this.queue[index] : null;
   }
 
-  async removeLink(rawUrl: string, requester: RoomSocketData) {
-    let track = this.queue.find((queued) => queued.url === rawUrl);
-    if (!track) {
-      const found = await this.trackFactory.fromUrl(rawUrl)?.toJSON();
-      track = found ? this.queue.find((queued) => queued.url === found.url) : undefined;
-    }
-    if (!track || !this.mayRemove(track, requester)) return false;
-    // The queue may have changed during the lookup.
+  /** The queued track a link points to, or null when there is none. */
+  async trackWithLink(rawUrl: string): Promise<RoomJSONTrack | null> {
+    const queued = this.queue.find((track) => track.url === rawUrl);
+    if (queued) return queued;
+    const found = await this.trackFactory.fromUrl(rawUrl)?.toJSON();
+    return this.queue.find((track) => track.url === found?.url) ?? null;
+  }
+
+  /**
+   * Removes a track found with `trackAt` or `trackWithLink`, wherever the
+   * queue has moved it since. The host may remove any track; a member, the
+   * ones they added.
+   */
+  remove(track: RoomJSONTrack, requester: RoomSocketData) {
+    if (requester.role !== "host" && track.addedBy !== requester.profileId)
+      return false;
     const index = this.queue.indexOf(track);
     if (index === -1) return false;
     this.queue.splice(index, 1);
     return true;
-  }
-
-  private mayRemove(track: RoomJSONTrack, requester: RoomSocketData) {
-    return requester.role === "host" || track.addedBy === requester.profileId;
   }
 
   /**
@@ -212,8 +222,10 @@ export default class Room {
     if (index === PLAYING_TRACK) {
       if (this.votesToSkipPlayingTrack.delete(profileId)) return "withdrawn";
       this.votesToSkipPlayingTrack.add(profileId);
-      if (!(await this.hasEnoughVotes(this.votesToSkipPlayingTrack.size)))
-        return "counted";
+      const enough = await this.hasEnoughVotes(this.votesToSkipPlayingTrack.size);
+      // Another vote may have skipped the track, and cleared the votes, while
+      // the rules were read.
+      if (!enough || !this.votesToSkipPlayingTrack.has(profileId)) return "counted";
       this.votesToSkipPlayingTrack.clear();
       // A client-side player has no queue of its own to skip to.
       if (this.platform.isClientSide()) await this.skip();

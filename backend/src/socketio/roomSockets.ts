@@ -314,13 +314,17 @@ function registerMemberEvents(
     if (outcome !== "ignored") room.broadcastQueue();
   });
 
-  on("queue:remove", (index) => {
-    if (room.removeAt(index as number, socket.data)) room.broadcastQueue();
+  on("queue:remove", async (index) => {
+    const track = room.trackAt(index);
+    if (!track || !(await stillInRoom())) return;
+    if (room.remove(track, socket.data)) room.broadcastQueue();
   });
 
   on("queue:removeLink", async (link) => {
     if (!isLink(link)) return;
-    if (await room.removeLink(link, socket.data)) room.broadcastQueue();
+    const track = await room.trackWithLink(link);
+    if (!track || !(await stillInRoom())) return;
+    if (room.remove(track, socket.data)) room.broadcastQueue();
   });
 
   on("utils:search", async (text, reply) => {

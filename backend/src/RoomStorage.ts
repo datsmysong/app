@@ -156,6 +156,10 @@ export default class RoomStorage implements LiveRooms {
     const newPlaybackStateResponse = await remote.getPlaybackState();
     // The room may have ended while its player answered.
     if (this.rooms.get(room.id) !== room) return;
+    // The host's player did not answer: what plays is unknown, so nothing changes.
+    if (newPlaybackStateResponse.data === null && !room.provesIdle(newPlaybackStateResponse)) {
+      return;
+    }
     room.broadcastPlaybackState(newPlaybackStateResponse);
 
     const newPlaybackState = newPlaybackStateResponse.data;

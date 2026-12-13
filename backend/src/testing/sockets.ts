@@ -124,7 +124,8 @@ export const defaultRules: RoomRules = {
 /** The room of `fakeStore`, live, with Alice hosting and Bob in it. */
 export async function liveRoomServer({
   player = "server",
-}: { player?: "server" | "host-app" } = {}) {
+  pollIntervalMs,
+}: { player?: "server" | "host-app"; pollIntervalMs?: number } = {}) {
   const platform = new FakePlatform(player);
   const rules = { ...defaultRules };
   const counts = { members: 2 };
@@ -137,7 +138,11 @@ export async function liveRoomServer({
       return counts.members;
     },
   };
-  const liveRooms = new RoomStorage({ catalog, platformFor: () => platform });
+  const liveRooms = new RoomStorage({
+    catalog,
+    platformFor: () => platform,
+    pollIntervalMs,
+  });
   const fakes = testApp({ liveRooms });
   isActive = () => fakes.room.isActive;
 

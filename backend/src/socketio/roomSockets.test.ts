@@ -239,6 +239,39 @@ test("votes to skip a track last until another track plays", async (t) => {
   assert.deepEqual(room.toJSON().voteSkipActualTrack, []);
 });
 
+test("votes counted together skip the playing track once", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  server.counts.members = 3;
+  server.rules.voteSkippingPercentage = 60;
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+
+  const outcomes = await Promise.all(
+    [ids.alice, ids.bob, ids.mallory].map((voter) => room.toggleVoteSkip(-1, voter))
+  );
+  assert.deepEqual(outcomes, ["counted", "skipped-playing-track", "counted"]);
+  assert.deepEqual(server.remote.calls, ["next"]);
+});
+
+test("a host's player that does not answer keeps the queue as it is", async (t) => {
+  const server = await liveRoomServer({ player: "host-app", pollIntervalMs: 20 });
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+
+  // The host is not connected, so nobody can say what plays.
+  assert.deepEqual(await add(member, trackUrl("waiting")), { added: true });
+  server.liveRooms.start();
+  const events = await eventsDuring(member, 200);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.deepEqual(room?.getQueue().map((track) => track.url), [trackUrl("waiting")]);
+  assert.deepEqual(room?.getHistory(), []);
+  assert.equal(events.includes("player:updatePlaybackState"), false);
+});
+
 test("enough votes skip the playing track", async (t) => {
   const server = await liveRoomServer();
   t.after(server.close);
@@ -422,6 +455,20 @@ test("a member who left since joining can no longer change the room", async (t) 
   await wait(50);
   assert.equal(member.connected, false);
   assert.deepEqual(server.liveRooms.getRoom(ids.room)?.getQueue(), []);
+});
+
+test("a member who left since joining can no longer remove their tracks", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  await add(member, trackUrl("mine"));
+  server.members.set(ids.bob, { hasLeft: true, banned: false });
+
+  const error = nextEvent(member, "room:error");
+  member.emit("queue:remove", 0);
+  assert.equal(await error, "You are no longer in this room");
+  assert.equal(server.liveRooms.getRoom(ids.room)?.size(), 1);
 });
 
 test("ending the room tells its sockets and drops them", async (t) => {
