@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { fakeNetwork, json, SUPABASE } from "../testing/fakeNetwork";
+import { testApp } from "../testing/fakes";
+
+// ─── /auth/register ──────────────────────────────────────────────────────────
+
+const signUpUrl = `${SUPABASE}/auth/v1/signup`;
+
+function supabaseSignUp(t: TestContext, existing: string[] = []) {
+  return fakeNetwork(t, {
+    [signUpUrl]: ({ body }) => {
+      const { email } = JSON.parse(body);
+      // With confirmation on, Supabase hides an existing address behind a
+      // made-up user without identities.
+      return json({
+        id: `account-of-${email}`,
+        aud: "authenticated",
+        email,
+        identities: existing.includes(email) ? [] : [{ id: "identity" }],
+        created_at: "2026-01-01T00:00:00Z",
+        app_metadata: {},
+        user_metadata: {},
+      });
+    },
+  });
+}
+
+const register = (app: ReturnType<typeof testApp>["app"], payload: object) =>
+  app.inject({ method: "POST", url: "/auth/register", payload });
+
+const newPerson = {
+  email: "carol@example.com",
+  password: "a-long-password",
+  username: "carol",
+  displayName: "",
+};
+
+test("a taken username creates no account", async (t) => {
+  const sent = supabaseSignUp(t);
+  const { app, calls } = testApp();
+  const response = await register(app, { ...newPerson, username: "alice" });
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(calls.createProfile, []);
+});
+
+test("signing up says the same whether or not the email has an account", async (t) => {
+  supabaseSignUp(t, ["taken@example.com"]);
+  const { app, calls } = testApp();
+  const fresh = await register(app, newPerson);
+  const taken = await register(app, { ...newPerson, email: "taken@example.com", username: "dave" });
+
+  assert.equal(fresh.statusCode, 200);
+  assert.equal(taken.statusCode, fresh.statusCode);
+  assert.equal(taken.body, fresh.body);
+  assert.deepEqual(calls.createProfile, [
+    { accountId: "account-of-carol@example.com", nickname: "carol", username: "carol" },
+  ]);
+});
+
+test("signing up again finishes an account whose profile is missing, and only that", async (t) => {
+  supabaseSignUp(t);
+  const { app, calls, profiles } = testApp();
+  profiles.set("account-of-carol@example.com", "carol-profile");
+  const response = await register(app, newPerson);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(calls.createProfile, []);
+});
+
+test("signing up runs as a visitor, never with the service key", async (t) => {
+  const sent = supabaseSignUp(t);
+  const { app } = testApp();
+  await register(app, { ...newPerson, displayName: "Caroline" });
+  assert.equal(sent[0].headers.get("apikey"), "test-anon-key");
+  assert.doesNotMatch(sent[0].headers.get("authorization") ?? "", /service/);
+  assert.equal(JSON.parse(sent[0].body).email, newPerson.email);
+});
+
+test("sign-up details are checked before anything is created", async (t) => {
+  const sent = supabaseSignUp(t);
+  const { app } = testApp();
+  for (const invalid of [
+    { ...newPerson, username: "ca" },
+    { ...newPerson, username: "carolinewashere" + "x" },
+    { ...newPerson, username: "carol!" },
+    { ...newPerson, username: "carol martin" },
+    { ...newPerson, email: "not-an-email" },
+    { ...newPerson, password: "1234567" },
+    { ...newPerson, password: "x".repeat(73) },
+    { ...newPerson, displayName: "ab" },
+    { ...newPerson, displayName: "x".repeat(21) },
+    { email: newPerson.email, password: newPerson.password },
+  ]) {
+    const response = await register(app, invalid);
+    assert.equal(response.statusCode, 400, JSON.stringify(invalid));
+  }
+  assert.deepEqual(sent, []);
+});
