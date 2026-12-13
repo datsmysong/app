@@ -5,7 +5,9 @@
 
 import {
   Text as DefaultText,
+  TextProps as DefaultTextProps,
   View as DefaultView,
+  ViewProps as DefaultViewProps,
   PressableProps,
 } from "react-native";
 
@@ -16,8 +18,8 @@ type ThemeProps = {
   darkColor?: string;
 };
 
-export type TextProps = ThemeProps & DefaultText["props"];
-export type ViewProps = ThemeProps & DefaultView["props"];
+export type TextProps = ThemeProps & DefaultTextProps;
+export type ViewProps = ThemeProps & DefaultViewProps;
 export type ButtonProps = ThemeProps & PressableProps & { title: string };
 
 export function useThemeColor(

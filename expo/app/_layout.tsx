@@ -1,11 +1,6 @@
 import * as Sentry from "@sentry/react-native";
 import { useFonts } from "expo-font";
-import {
-  SplashScreen,
-  Stack,
-  router,
-  useNavigationContainerRef,
-} from "expo-router";
+import { SplashScreen, Stack, router } from "expo-router";
 import { IconContext } from "phosphor-react-native";
 import { useEffect } from "react";
 import { MenuProvider } from "react-native-popup-menu";
@@ -19,10 +14,8 @@ import { supabase } from "../lib/supabase";
 
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: "(tabs)",
+  anchor: "(tabs)",
 };
-
-const navigationIntegration = Sentry.reactNavigationIntegration();
 
 Sentry.init({
   dsn: "https://7085409d423f186cbaf15178a350408f@o4507124937064448.ingest.de.sentry.io/4507124939620432",
@@ -38,22 +31,13 @@ Sentry.init({
   // profilesSampleRate is relative to tracesSampleRate.
   // Here, we'll capture profiles for 100% of transactions.
   profilesSampleRate: 1.0,
-  integrations: [navigationIntegration],
+  integrations: [Sentry.expoRouterIntegration()],
 });
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
 function RootLayout() {
-  // Capture the NavigationContainer ref and register it with the instrumentation.
-  const ref = useNavigationContainerRef();
-
-  useEffect(() => {
-    if (ref) {
-      navigationIntegration.registerNavigationContainer(ref);
-    }
-  }, [ref]);
-
   const [loaded, error] = useFonts({
     "Outfit-Medium": require("../assets/fonts/outfit/Outfit-Medium.ttf"),
     "Outfit-Regular": require("../assets/fonts/outfit/Outfit-Regular.ttf"),
