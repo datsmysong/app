@@ -8,7 +8,8 @@ export const registerSchema = {
     required: ["email", "password", "username"],
     properties: {
       email: { type: "string", format: "email", maxLength: 254 },
-      // Supabase Auth ignores anything past 72 bytes.
+      // At most 72 bytes too, checked in the handler: Supabase Auth hashes
+      // with bcrypt, which ignores anything past them.
       password: { type: "string", minLength: 8, maxLength: 72 },
       username: { type: "string", pattern: "^[a-zA-Z0-9]{3,15}$" },
       // The app sends an empty display name when none was typed.
@@ -29,6 +30,8 @@ type Body = {
   displayName?: string;
 };
 
+const PASSWORD_MAX_BYTES = 72;
+
 /** The same answer whether or not the email already has an account. */
 const CHECK_YOUR_EMAIL = {
   message: "Confirm your account with the link sent to your email address",
@@ -39,6 +42,9 @@ export default async function AuthRegisterPOST(
   reply: FastifyReply
 ) {
   const { email, password, username, displayName } = request.body as Body;
+  if (Buffer.byteLength(password, "utf8") > PASSWORD_MAX_BYTES) {
+    throw new BadRequestError("Choose a password of at most 72 bytes");
+  }
   const store = request.server.store;
 
   if (await store.isUsernameTaken(username)) {
@@ -68,6 +74,8 @@ export default async function AuthRegisterPOST(
   }
   return reply.send(CHECK_YOUR_EMAIL);
 }
+
+const EMAIL_TAKEN_CODES = new Set(["user_already_exists", "email_exists"]);
 
 type SignUpResult =
   | { outcome: "signed-up"; accountId: string }
@@ -101,9 +109,12 @@ async function signUpWithEmail(
     password,
     options: { emailRedirectTo: process.env.FRONTEND_URL },
   });
+  // With email confirmation off, Supabase says so; with it on, it answers
+  // with a made-up user that has no identity, so that the address stays private.
+  if (error?.code && EMAIL_TAKEN_CODES.has(error.code)) {
+    return { outcome: "email-taken" };
+  }
   if (error || !data.user) return { outcome: "refused", reason: error?.code };
-  // With email confirmation on, Supabase answers an existing address with a
-  // made-up user that has no identity, so that the address stays private.
   if (data.user.identities?.length === 0) return { outcome: "email-taken" };
   return { outcome: "signed-up", accountId: data.user.id };
 }

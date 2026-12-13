@@ -7,10 +7,17 @@ import { testApp } from "../testing/fakes";
 
 const signUpUrl = `${SUPABASE}/auth/v1/signup`;
 
-function supabaseSignUp(t: TestContext, existing: string[] = []) {
+function supabaseSignUp(
+  t: TestContext,
+  existing: string[] = [],
+  { confirmEmail = true } = {}
+) {
   return fakeNetwork(t, {
     [signUpUrl]: ({ body }) => {
       const { email } = JSON.parse(body);
+      if (!confirmEmail && existing.includes(email)) {
+        return json({ error_code: "user_already_exists", msg: "User already registered" }, 422);
+      }
       // With confirmation on, Supabase hides an existing address behind a
       // made-up user without identities.
       return json({
@@ -59,6 +66,15 @@ test("signing up says the same whether or not the email has an account", async (
   ]);
 });
 
+test("signing up says the same even with email confirmation off", async (t) => {
+  supabaseSignUp(t, ["taken@example.com"], { confirmEmail: false });
+  const { app } = testApp();
+  const fresh = await register(app, newPerson);
+  const taken = await register(app, { ...newPerson, email: "taken@example.com", username: "dave" });
+  assert.equal(taken.statusCode, fresh.statusCode);
+  assert.equal(taken.body, fresh.body);
+});
+
 test("signing up again finishes an account whose profile is missing, and only that", async (t) => {
   supabaseSignUp(t);
   const { app, calls, profiles } = testApp();
@@ -88,6 +104,8 @@ test("sign-up details are checked before anything is created", async (t) => {
     { ...newPerson, email: "not-an-email" },
     { ...newPerson, password: "1234567" },
     { ...newPerson, password: "x".repeat(73) },
+    // 72 characters, but 144 bytes: bcrypt would ignore half of it.
+    { ...newPerson, password: "é".repeat(72) },
     { ...newPerson, displayName: "ab" },
     { ...newPerson, displayName: "x".repeat(21) },
     { email: newPerson.email, password: newPerson.password },
