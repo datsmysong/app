@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultRateLimit } from "../lib/security";
-import { bearer, fakeStore, ids, testApp, tokens } from "../testing/fakes";
+import {
+  rejectedTokenLimit,
+  signInRateLimit,
+  userRateLimit,
+  visitorRateLimit,
+} from "../lib/security";
+import {
+  bearer,
+  fakeAuthenticator,
+  fakeStore,
+  ids,
+  testApp,
+  tokens,
+} from "../testing/fakes";
 
 test("bound services say which services are bound, never the tokens", async () => {
   const { app } = testApp();
@@ -70,20 +82,22 @@ test("a room code already in use is a conflict", async () => {
   assert.equal(response.statusCode, 409);
 });
 
+const perVisitor = visitorRateLimit.max;
+
 test("every route is rate limited", async () => {
   const { app } = testApp();
   const statuses = [];
-  for (let i = 0; i < 51; i++) {
+  for (let i = 0; i <= perVisitor; i++) {
     statuses.push((await app.inject({ url: "/health" })).statusCode);
   }
-  assert.deepEqual(statuses.slice(0, 50), Array(50).fill(200));
-  assert.equal(statuses[50], 429);
+  assert.deepEqual(statuses.slice(0, perVisitor), Array(perVisitor).fill(200));
+  assert.equal(statuses[perVisitor], 429);
 });
 
 test("account routes have a stricter limit", async () => {
   const { app } = testApp();
   const statuses = [];
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i <= signInRateLimit.max; i++) {
     const response = await app.inject({
       method: "POST",
       url: "/auth/register",
@@ -91,8 +105,20 @@ test("account routes have a stricter limit", async () => {
     });
     statuses.push(response.statusCode);
   }
-  assert.deepEqual(statuses.slice(0, 10), Array(10).fill(400));
-  assert.equal(statuses[10], 429);
+  assert.deepEqual(
+    statuses.slice(0, signInRateLimit.max),
+    Array(signInRateLimit.max).fill(400)
+  );
+  assert.equal(statuses[signInRateLimit.max], 429);
+});
+
+test("a party on one network can all sign in within a minute", async () => {
+  const { app } = testApp();
+  const guests = 30;
+  for (let i = 0; i < guests; i++) {
+    const response = await app.inject({ url: "/auth/redirection" });
+    assert.equal(response.statusCode, 200, `guest ${i + 1}`);
+  }
 });
 
 test("visitors behind Cloudflare get a bucket each", async () => {
@@ -103,7 +129,7 @@ test("visitors behind Cloudflare get a bucket each", async () => {
       remoteAddress: "172.18.0.5",
       headers: { "cf-connecting-ip": visitor },
     });
-  for (let i = 0; i < 50; i++) await fromCloudflare("203.0.113.1");
+  for (let i = 0; i < perVisitor; i++) await fromCloudflare("203.0.113.1");
 
   assert.equal((await fromCloudflare("203.0.113.1")).statusCode, 429);
   assert.equal((await fromCloudflare("203.0.113.2")).statusCode, 200);
@@ -117,7 +143,7 @@ test("an IPv6 visitor gets one bucket for their whole /64", async () => {
       remoteAddress: "172.18.0.5",
       headers: { "cf-connecting-ip": visitor },
     });
-  for (let i = 0; i < defaultRateLimit.max; i++) {
+  for (let i = 0; i < perVisitor; i++) {
     await fromCloudflare(`2001:db8:1:2:${i.toString(16)}::1`);
   }
 
@@ -133,7 +159,7 @@ test("an IPv4 visitor is one bucket however its address is written", async () =>
       remoteAddress: "172.18.0.5",
       headers: { "cf-connecting-ip": visitor },
     });
-  for (let i = 0; i < defaultRateLimit.max; i++) {
+  for (let i = 0; i < perVisitor; i++) {
     await fromCloudflare(i % 2 ? "203.0.113.9" : "::ffff:203.0.113.9");
   }
 
@@ -148,9 +174,55 @@ test("a direct client cannot pick its bucket", async () => {
       remoteAddress: "198.51.100.7",
       headers: { "cf-connecting-ip": claimed, "x-forwarded-for": claimed },
     });
-  for (let i = 0; i < 50; i++) await direct(`203.0.113.${i}`);
+  for (let i = 0; i < perVisitor; i++) await direct(`203.0.113.${i % 250}`);
 
-  assert.equal((await direct("203.0.113.200")).statusCode, 429);
+  assert.equal((await direct("203.0.113.250")).statusCode, 429);
+});
+
+test("one signed-in user has their own limit, wherever they call from", async () => {
+  const { app } = testApp();
+  const asAlice = (i: number) =>
+    app.inject({
+      url: "/user/bound",
+      remoteAddress: "172.18.0.5",
+      headers: { ...bearer(tokens.alice), "cf-connecting-ip": `203.0.113.${i % 250}` },
+    });
+  for (let i = 0; i < userRateLimit.max; i++) {
+    assert.equal((await asAlice(i)).statusCode, 200, `call ${i + 1}`);
+  }
+
+  const refused = await asAlice(userRateLimit.max);
+  assert.equal(refused.statusCode, 429);
+  assert.match(String(refused.headers["retry-after"]), /^\d+$/);
+  const bob = await app.inject({ url: "/user/bound", headers: bearer(tokens.bob) });
+  assert.equal(bob.statusCode, 200);
+});
+
+test("a visitor guessing tokens stops reaching the auth provider", async () => {
+  let providerCalls = 0;
+  const provider = fakeAuthenticator();
+  const { app } = testApp({
+    authenticate: (token) => {
+      providerCalls++;
+      return provider(token);
+    },
+  });
+  const guess = (token: string, visitor = "203.0.113.7") =>
+    app.inject({
+      url: "/user/bound",
+      remoteAddress: "172.18.0.5",
+      headers: { ...bearer(token), "cf-connecting-ip": visitor },
+    });
+
+  for (let i = 0; i < rejectedTokenLimit.max; i++) {
+    assert.equal((await guess(`forged-${i}`)).statusCode, 401);
+  }
+  const statuses = [];
+  for (let i = 0; i < 20; i++) statuses.push((await guess(`forged-x${i}`)).statusCode);
+
+  assert.deepEqual(statuses, Array(20).fill(429));
+  assert.equal(providerCalls, rejectedTokenLimit.max);
+  assert.equal((await guess(tokens.alice, "203.0.113.8")).statusCode, 200);
 });
 
 test("API responses carry security headers", async () => {

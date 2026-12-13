@@ -4,7 +4,8 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { AuthenticationError } from "./errors";
+import { visitorKey } from "./clientIp";
+import { AuthenticationError, TooManyRequestsError } from "./errors";
 import "./fastifyDecorations";
 import createClient from "./supabase";
 
@@ -35,6 +36,54 @@ export function createAuthenticator(provider: {
     if (!profileId) throw new AuthenticationError();
 
     return { accountId, profileId };
+  };
+}
+
+/**
+ * `Authenticator`, for a given visitor (see `visitorKey`). Also throws
+ * `TooManyRequestsError`, without asking the auth provider, once the visitor
+ * has sent too many rejected tokens in the current window.
+ */
+export type GuardedAuthenticator = (
+  accessToken: string | undefined,
+  visitor: string
+) => Promise<VerifiedUser>;
+
+/**
+ * Every request with a token costs a call to the auth provider, so a visitor
+ * guessing tokens is cut off after `max` rejections per window, while signed-in
+ * people sharing their address are not.
+ */
+export function limitRejectedTokens(
+  authenticate: Authenticator,
+  { max, windowMs, now = Date.now }: { max: number; windowMs: number; now?: () => number }
+): GuardedAuthenticator {
+  // One fixed window for every visitor keeps memory bounded without timers.
+  let windowStart = now();
+  let rejections = new Map<string, number>();
+  const currentWindow = () => {
+    if (now() - windowStart >= windowMs) {
+      windowStart = now();
+      rejections = new Map();
+    }
+    return rejections;
+  };
+
+  return async (accessToken, visitor) => {
+    if (!accessToken) throw new AuthenticationError();
+    if ((currentWindow().get(visitor) ?? 0) >= max) {
+      const retryAfterMs = windowStart + windowMs - now();
+      throw new TooManyRequestsError(Math.ceil(retryAfterMs / 1000));
+    }
+    try {
+      return await authenticate(accessToken);
+    } catch (error) {
+      if (error instanceof AuthenticationError) {
+        const window = currentWindow();
+        window.set(visitor, (window.get(visitor) ?? 0) + 1);
+      }
+      throw error;
+    }
   };
 }
 
@@ -114,7 +163,8 @@ export function bearerToken(authorization: string | undefined) {
  */
 export async function authenticateRequest(request: FastifyRequest) {
   request.verifiedUser = await request.server.authenticate(
-    bearerToken(request.headers.authorization)
+    bearerToken(request.headers.authorization),
+    visitorKey(request)
   );
 }
 
@@ -135,6 +185,9 @@ export async function getCurrentUser(
 ): Promise<string> {
   const supabase = createClient({ request, response });
   const { data } = await supabase.auth.getSession();
-  const user = await request.server.authenticate(data.session?.access_token);
+  const user = await request.server.authenticate(
+    data.session?.access_token,
+    visitorKey(request)
+  );
   return user.profileId;
 }

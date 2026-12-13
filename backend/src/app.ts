@@ -15,13 +15,19 @@ import fastify, {
 } from "fastify";
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
-import { authenticateRequest, type Authenticator } from "./lib/auth-utils";
+import {
+  authenticateRequest,
+  limitRejectedTokens,
+  type Authenticator,
+} from "./lib/auth-utils";
 import { isTrustedProxy } from "./lib/clientIp";
-import { HttpError } from "./lib/errors";
+import { HttpError, TooManyRequestsError } from "./lib/errors";
 import {
   apiHelmet,
+  rejectedTokenLimit,
   authRouteOptions,
-  defaultRateLimit,
+  userRateLimit,
+  visitorRateLimit,
 } from "./lib/security";
 import type { LiveRooms } from "./lib/liveRooms";
 import type { Store } from "./lib/store";
@@ -61,7 +67,10 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     logger: deps.logger ?? false,
   });
 
-  app.decorate("authenticate", deps.authenticate);
+  app.decorate(
+    "authenticate",
+    limitRejectedTokens(deps.authenticate, rejectedTokenLimit)
+  );
   app.decorate("store", deps.store);
   app.decorate("liveRooms", deps.liveRooms);
   app.decorate("findTrack", deps.findTrack);
@@ -91,7 +100,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.setErrorHandler(replyWithSafeError);
 
   // Plugins hook into each route as it is declared, so they load before any route.
-  app.register(fastifyRateLimit, defaultRateLimit);
+  app.register(fastifyRateLimit, visitorRateLimit);
   app.register(fastifyHelmet, apiHelmet);
   app.register(fastifyCookie, {
     secret: deps.cookieSecret,
@@ -134,6 +143,12 @@ const roomParamsSchema = {
 
 function signedInRoutes(app: FastifyInstance, _: unknown, done: () => void) {
   app.addHook("preValidation", authenticateRequest);
+  const countForUser = app.createRateLimit(userRateLimit);
+  app.addHook("preValidation", async (request) => {
+    const limit = await countForUser(request);
+    if (limit.isAllowed || !limit.isExceeded) return;
+    throw new TooManyRequestsError(limit.ttlInSeconds);
+  });
 
   app.get("/user/bound", BoundServicesGET);
   app.delete(
@@ -171,6 +186,9 @@ function replyWithSafeError(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
+  if (error instanceof TooManyRequestsError) {
+    reply.header("retry-after", error.retryAfterSeconds);
+  }
   if (error instanceof HttpError) {
     return reply.code(error.statusCode).send({ error: error.message });
   }

@@ -2,7 +2,7 @@ import "./env";
 import type { StreamingService } from "commons/database-types-utils";
 import { buildApp } from "../app";
 import type { LiveRooms } from "../lib/liveRooms";
-import { createAuthenticator } from "../lib/auth-utils";
+import { createAuthenticator, type Authenticator } from "../lib/auth-utils";
 import type { RoomRules, RoomSummary, Store } from "../lib/store";
 import type { FindTrack } from "../lib/tracks";
 
@@ -134,12 +134,16 @@ export const fakeAuthenticator = () =>
   });
 
 export function testApp(
-  overrides: { findTrack?: FindTrack; store?: Store } = {}
+  overrides: {
+    authenticate?: Authenticator;
+    findTrack?: FindTrack;
+    store?: Store;
+  } = {}
 ) {
   const fakes = fakeStore();
   const liveRooms = fakeLiveRooms();
   const app = buildApp({
-    authenticate: fakeAuthenticator(),
+    authenticate: overrides.authenticate ?? fakeAuthenticator(),
     store: overrides.store ?? fakes.store,
     liveRooms,
     findTrack:

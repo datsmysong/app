@@ -41,3 +41,9 @@ export class ConflictError extends HttpError {
     super(409, message);
   }
 }
+
+export class TooManyRequestsError extends HttpError {
+  constructor(readonly retryAfterSeconds: number) {
+    super(429, `Too many requests, retry in ${retryAfterSeconds} seconds`);
+  }
+}

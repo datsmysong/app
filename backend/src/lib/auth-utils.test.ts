@@ -10,9 +10,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   bearerToken,
   createAuthenticator,
+  limitRejectedTokens,
   supabaseAccountIdForToken,
 } from "./auth-utils";
-import { AuthenticationError } from "./errors";
+import { AuthenticationError, TooManyRequestsError } from "./errors";
 
 test("reads the token of a bearer Authorization header only", () => {
   assert.equal(bearerToken("Bearer abc.def.ghi"), "abc.def.ghi");
@@ -146,4 +147,39 @@ test("a Supabase that does not answer is a server error, in bounded time", async
   } as unknown as SupabaseClient;
   const verify = supabaseAccountIdForToken(client, { timeoutMs: 20 });
   await assert.rejects(verify("token"), /did not answer within 20 ms/);
+});
+
+test("rejected tokens", async (t) => {
+  let now = 0;
+  let providerCalls = 0;
+  const authenticate = limitRejectedTokens(
+    async (token) => {
+      providerCalls++;
+      if (token !== "valid") throw new AuthenticationError();
+      return { accountId: "account", profileId: "profile" };
+    },
+    { max: 3, windowMs: 60_000, now: () => now }
+  );
+
+  await t.test("a missing token never reaches the provider", async () => {
+    await assert.rejects(authenticate(undefined, "visitor"), AuthenticationError);
+    assert.equal(providerCalls, 0);
+  });
+
+  await t.test("cut a visitor off once they reach the limit", async () => {
+    for (let i = 0; i < 3; i++) {
+      await assert.rejects(authenticate("forged", "guesser"), AuthenticationError);
+    }
+    await assert.rejects(authenticate("valid", "guesser"), TooManyRequestsError);
+    assert.equal(providerCalls, 3);
+  });
+
+  await t.test("leave other visitors alone", async () => {
+    assert.equal((await authenticate("valid", "neighbour")).profileId, "profile");
+  });
+
+  await t.test("are forgotten once the window has passed", async () => {
+    now = 60_000;
+    assert.equal((await authenticate("valid", "guesser")).profileId, "profile");
+  });
 });
