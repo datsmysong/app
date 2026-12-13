@@ -59,6 +59,28 @@ test("the redirection page sends the browser on to Supabase only", async () => {
   }
 });
 
+test("the redirection page keeps the provider the sign-in goes through, for the callback only", async () => {
+  const { app } = testApp();
+  const response = await app.inject({
+    url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
+  });
+  const cookie = response.cookies.find((c) => c.name === "sign_in_provider");
+  assert.equal(cookie?.value, "google");
+  assert.equal(cookie?.path, "/auth/callback");
+  assert.equal(cookie?.httpOnly, true);
+  assert.equal(cookie?.secure, true);
+  assert.equal(cookie?.sameSite, "Lax");
+  assert.equal(cookie?.maxAge, 600);
+
+  const other = new URL(authorizeUrl());
+  other.searchParams.set("provider", "github");
+  const unknown = await app.inject({
+    url: `/auth/redirection?redirect_url=${encodeURIComponent(other.href)}`,
+  });
+  assert.equal(unknown.statusCode, 200);
+  assert.equal(unknown.cookies.find((c) => c.name === "sign_in_provider"), undefined);
+});
+
 /** Both forms the app sends `redirect_url` in: encoded, and unencoded from earlier builds. */
 const redirections = (target: string) => [
   `/auth/redirection?redirect_url=${encodeURIComponent(target)}`,
@@ -395,12 +417,12 @@ test("a sign-in that comes back without a code says whether the person cancelled
   ]) {
     const response = await app.inject({
       url: `/auth/callback?redirect_url=${destination}&${query}`,
-      cookies: { [verifierCookie]: verifier },
+      cookies: { [verifierCookie]: verifier, sign_in_provider: "google" },
     });
     assert.equal(response.statusCode, 302, query);
     assert.equal(response.headers.location, location, query);
     const cleared = response.cookies.filter((c) => c.value === "").map((c) => c.name);
-    assert.deepEqual(cleared, [verifierCookie, verifierCookie]);
+    assert.deepEqual(cleared.sort(), [verifierCookie, verifierCookie, "sign_in_provider"]);
   }
   // Without a destination of the app's, there is nowhere to go back to.
   const lost = await app.inject({ url: "/auth/callback?redirect_url=https://evil.example&error=access_denied" });
@@ -423,6 +445,33 @@ test("a first sign-in creates the profile, and Spotify's binds the account", asy
   const bound = bindings.get(`profile-of-new-account ${serviceIds.spotify}`);
   assert.equal(bound?.accessToken, "spotify-access");
   assert.equal(bound?.refreshToken, "spotify-refresh");
+});
+
+test("only a sign-in through Spotify binds Spotify, whichever provider created the account", async (t) => {
+  // Created with Spotify, signing in with Google now: Google's token is no Spotify token.
+  const viaGoogle = supabaseSession("spotify-account", { provider: "spotify" });
+  viaGoogle.provider_token = "google-access";
+  viaGoogle.provider_refresh_token = "google-refresh";
+  // Created with Google, signing in with Spotify now.
+  const viaSpotify = supabaseSession("google-account", { provider: "google" });
+  viaSpotify.provider_token = "spotify-access";
+  viaSpotify.provider_refresh_token = "spotify-refresh";
+  const sessions = [viaGoogle, viaSpotify];
+  fakeNetwork(t, { [`${SUPABASE}/auth/v1/token?grant_type=pkce`]: () => json(sessions.shift()) });
+  const { app, bindings } = testApp();
+
+  for (const provider of ["google", "spotify"]) {
+    const response = await app.inject({
+      url: callback(FRONTEND),
+      cookies: { [verifierCookie]: verifier, sign_in_provider: provider },
+    });
+    assert.match(String(response.headers.location), /#tokens=/, provider);
+  }
+  assert.deepEqual([...bindings.keys()], [`profile-of-google-account ${serviceIds.spotify}`]);
+  assert.equal(
+    bindings.get(`profile-of-google-account ${serviceIds.spotify}`)?.accessToken,
+    "spotify-access"
+  );
 });
 
 test("a Spotify sign-in that shares no access still signs the person in", async (t) => {

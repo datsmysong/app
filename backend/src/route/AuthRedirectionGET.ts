@@ -4,7 +4,7 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { BadRequestError } from "../lib/errors";
 import { signInRateLimit } from "../lib/security";
 import { supabaseAuthorizeUrl } from "../lib/signInDestinations";
-import { verifierCookieName } from "../lib/supabaseCookies";
+import { keepSignInProvider, verifierCookieName } from "../lib/supabaseCookies";
 
 /**
  * The app opens this page with the Supabase sign-in URL in `redirect_url` and
@@ -19,6 +19,7 @@ export default function AuthRedirectionGET(
   const target = supabaseAuthorizeUrl(redirectUrlParameter(request.url));
   if (!target) throw new BadRequestError("This sign-in link is not valid");
 
+  keepSignInProvider(reply, target.searchParams.get("provider"));
   const settings = { target: target.href, verifierCookie: verifierCookieName() };
   return reply.type("text/html").send(page(settings));
 }

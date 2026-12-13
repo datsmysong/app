@@ -1,5 +1,6 @@
 import type { CookieMethodsServer } from "@supabase/ssr";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { backendUrl } from "./apiUrl";
 
 // Kept from the pre-0.12 adapter, which decoded each value once more on top of
 // @fastify/cookie. A value that is not valid URI encoding is passed through
@@ -60,13 +61,49 @@ export function verifierOnlyCookieMethods(
   };
 }
 
+/** The providers the app signs in with. */
+const signInProviders = ["google", "spotify"] as const;
+export type SignInProvider = (typeof signInProviders)[number];
+
+const asSignInProvider = (value: string | null | undefined) =>
+  signInProviders.find((provider) => provider === value) ?? null;
+
 /**
- * Removes the verifier, which works once, and the session cookies earlier
- * versions of the API kept, which nothing reads any more.
+ * The provider a sign-in went through. Supabase's session only names the one
+ * the account was created with, so `/auth/redirection` keeps it, from the
+ * authorization URL it checked, next to the verifier.
+ */
+export const signInProviderCookieName = "sign_in_provider";
+
+const signInProviderCookie = () => ({
+  path: "/auth/callback",
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: backendUrl().startsWith("https:"),
+});
+
+export function keepSignInProvider(reply: FastifyReply, raw: string | null) {
+  const provider = asSignInProvider(raw);
+  if (!provider) return;
+  reply.setCookie(signInProviderCookieName, provider, {
+    ...signInProviderCookie(),
+    maxAge: 600,
+  });
+}
+
+export const signInProvider = (request: FastifyRequest) =>
+  asSignInProvider(request.cookies[signInProviderCookieName]);
+
+/**
+ * Removes what a sign-in kept, which works once, and the session cookies
+ * earlier versions of the API kept, which nothing reads any more.
  */
 export function clearAuthCookies(request: FastifyRequest, reply: FastifyReply) {
   const prefix = authCookiePrefix();
   for (const name of Object.keys(request.cookies)) {
+    if (name === signInProviderCookieName) {
+      reply.clearCookie(name, signInProviderCookie());
+    }
     if (!name.startsWith(prefix)) continue;
     reply.clearCookie(name, { path: "/" });
     if (name === verifierCookieName()) {

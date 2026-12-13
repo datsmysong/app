@@ -11,6 +11,7 @@ import {
 import createClient from "../lib/supabase";
 import {
   clearAuthCookies,
+  signInProvider,
   verifierCookieName,
   verifierOnlyCookieMethods,
 } from "../lib/supabaseCookies";
@@ -49,6 +50,7 @@ export default async function AuthCallbackGET(
     returnUnfinished(reply, destination.url, "sign_in_error", reason);
 
   const hasVerifier = request.cookies[verifierCookieName()] !== undefined;
+  const provider = signInProvider(request);
   const supabase = createClient(verifierOnlyCookieMethods(request.cookies));
   clearAuthCookies(request, reply);
   if (!code) return unfinished(declinedOrFailed(error));
@@ -79,10 +81,10 @@ export default async function AuthCallbackGET(
     profileId = created.profileId;
   }
 
-  // Without provider tokens, the person is still signed in, and can link
-  // Spotify from the app.
+  // The provider tokens belong to the provider this sign-in went through,
+  // whichever one the account was created with. Without them, the person is
+  // still signed in, and can link Spotify from the app.
   const { provider_token, provider_refresh_token } = session;
-  const provider = user.app_metadata.provider;
   if (provider === "spotify" && provider_token && provider_refresh_token) {
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 1);
