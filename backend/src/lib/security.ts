@@ -1,5 +1,5 @@
 import type { FastifyHelmetOptions } from "@fastify/helmet";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "./auth-utils";
 import { visitorKey } from "./clientIp";
 
@@ -50,37 +50,15 @@ const signInPopupHelmet = {
   crossOriginOpenerPolicy: false,
 } satisfies FastifyHelmetOptions;
 
-/**
- * The OAuth pages run inline scripts and close or leave their popup, so they
- * allow inline code. They still cannot be framed.
- */
-const signInPageHelmet = {
-  ...signInPopupHelmet,
-  contentSecurityPolicy: {
-    useDefaults: false,
-    directives: {
-      defaultSrc: ["'none'"],
-      scriptSrc: ["'unsafe-inline'"],
-      styleSrc: ["'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["https://fonts.gstatic.com"],
-      frameAncestors: ["'none'"],
-      baseUri: ["'none'"],
-      formAction: ["'none'"],
-    },
-  },
-} satisfies FastifyHelmetOptions;
-
 /** Sign-in routes that answer JSON or redirect: the API's strict policy. */
 export const signInRouteOptions = {
   config: { rateLimit: signInRateLimit },
   helmet: signInPopupHelmet,
 };
 
-/** Sign-in routes that answer an HTML page with an inline script. */
-export const signInPageOptions = {
-  config: { rateLimit: signInRateLimit },
-  helmet: signInPageHelmet,
-};
+/** Redirects to an address that carries a session or a link id, which no cache may keep. */
+export const redirectCarryingSecret = (reply: FastifyReply, url: string) =>
+  reply.header("cache-control", "private, no-store").redirect(url);
 
 /**
  * socket.io handshakes per visitor. Fastify's hooks never see them, and each

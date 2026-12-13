@@ -89,7 +89,8 @@ if (
   );
 }
 
-if (!process.env.BACKEND_URL && process.env.NODE_ENV === "production") {
+// Sign-in and account links send providers back to it, in every environment.
+if (!process.env.BACKEND_URL) {
   throw new Error(
     "Missing BACKEND_URL environment variable, check .env.local.example file"
   );

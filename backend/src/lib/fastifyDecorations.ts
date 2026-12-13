@@ -2,6 +2,7 @@
 // `reply.setCookie` to these types.
 import type {} from "@fastify/cookie";
 import type { RoomServer } from "../socketio/roomSockets";
+import type { AccountLinks } from "./accountLinks";
 import type { GuardedAuthenticator, VerifiedUser } from "./auth-utils";
 import type { LiveRooms } from "./liveRooms";
 import type { Store } from "./store";
@@ -16,6 +17,7 @@ declare module "fastify" {
     store: Store;
     liveRooms: LiveRooms;
     findTrack: FindTrack;
+    accountLinks: AccountLinks;
   }
   interface FastifyRequest {
     /** Set by `authenticateRequest`; read it with `caller(request)`. */
