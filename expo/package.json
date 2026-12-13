@@ -16,7 +16,6 @@
     "@react-native-community/slider": "5.2.1",
     "@sentry/react-native": "~8.39.0",
     "@supabase/supabase-js": "^2.120.0",
-    "base64-arraybuffer": "^1.0.2",
     "commons": "file:../commons",
     "expo": "^58.0.0",
     "expo-auth-session": "~58.0.20",
