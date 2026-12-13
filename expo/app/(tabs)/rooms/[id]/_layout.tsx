@@ -5,6 +5,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { Socket } from "socket.io-client";
@@ -38,8 +39,6 @@ const WebSocketProvider = ({
   children: ReactNode;
   roomId: string;
 }) => {
-  const [webSocket, setWebSocket] = useState<Socket | null>(null);
-
   const [socketError, setSocketError] = useState<Error | null>(null);
   const throwError = useAsyncError();
 
@@ -47,16 +46,20 @@ const WebSocketProvider = ({
 
   const room = useRoom(roomId);
 
-  useEffect(() => {
-    if (!room) return;
-    if (!room.is_active) return;
-    if (!user) return;
+  const canJoin = room?.is_active === true && !!user;
+  // The manager keeps one socket per room, so this gives the same one back.
+  // The server knows rooms by their lowercase id.
+  const webSocket: Socket | null = useMemo(
+    () =>
+      canJoin
+        ? SocketIo.getInstance().getSocket(`/room/${roomId.toLowerCase()}`)
+        : null,
+    [canJoin, roomId]
+  );
 
-    // The server knows rooms by their lowercase id.
-    const socket = SocketIo.getInstance().getSocket(
-      `/room/${roomId.toLowerCase()}`
-    );
-    setWebSocket(socket);
+  useEffect(() => {
+    const socket = webSocket;
+    if (!socket) return;
     let retry: ReturnType<typeof setTimeout> | undefined;
 
     // A refusal from the server is final, except when it asks to retry. Any
@@ -87,6 +90,7 @@ const WebSocketProvider = ({
     socket.on("room:error", onRoomError);
     socket.on("connect", onConnect);
     socket.on("room:end", onRoomEnd);
+    if (!socket.active) socket.connect();
 
     return () => {
       clearTimeout(retry);
@@ -96,7 +100,7 @@ const WebSocketProvider = ({
       socket.off("room:end", onRoomEnd);
       socket.disconnect();
     };
-  }, [roomId, room, user]);
+  }, [webSocket, throwError]);
 
   return (
     <WebSocketContext.Provider value={webSocket}>

@@ -31,8 +31,10 @@ export default class SocketIo {
   >;
 
   private constructor() {
+    // Sockets connect when the room screen has listened for their errors.
     this.iomanager = new Manager<ServerToClientEvents, ClientToServerEvents>(
-      new URL(getApiUrl())
+      new URL(getApiUrl()),
+      { autoConnect: false }
     );
   }
 
