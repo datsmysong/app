@@ -32,6 +32,9 @@ export type StreamingService = {
   image_url: string;
 };
 
+/** The backend and the database allow up to 64 characters for each. */
+const ROOM_TEXT_MAX_LENGTH = 64;
+
 export default function CreateRoom() {
   const [roomName, setRoomName] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -46,7 +49,7 @@ export default function CreateRoom() {
   const [errorMessage, setErrorMessage] = useState<string>();
 
   useEffect(() => {
-    if (roomName && roomCode && selectedService) {
+    if (roomName.trim() && roomCode.trim() && selectedService) {
       setIsFormValid(true);
     } else {
       setIsFormValid(false);
@@ -145,6 +148,7 @@ export default function CreateRoom() {
         placeholder="Ma salle"
         value={roomName}
         onChangeText={setRoomName}
+        maxLength={ROOM_TEXT_MAX_LENGTH}
       />
       <Text style={styles.labelText}>
         Code de la salle{" "}
@@ -154,6 +158,7 @@ export default function CreateRoom() {
         placeholder="ABC123"
         value={roomCode}
         onChangeText={setRoomCode}
+        maxLength={ROOM_TEXT_MAX_LENGTH}
       />
       <Text style={styles.labelText}>
         Platform de streaming à utiliser{" "}
