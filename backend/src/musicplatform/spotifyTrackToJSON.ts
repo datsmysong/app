@@ -36,12 +36,12 @@ export default function spotifyTrackToJSON(
 }
 
 function pickArtwork(images: Image[]): Image | undefined {
-  if (images.length === 0) return undefined;
+  const usable = images.filter(
+    (image) => image.width >= SMALLEST_USABLE_ARTWORK_WIDTH
+  );
+  if (usable.length === 0) return images.at(0);
 
-  return images.reduce((acc, current) =>
-    current.width < acc.width &&
-    current.width >= SMALLEST_USABLE_ARTWORK_WIDTH
-      ? current
-      : acc
+  return usable.reduce((acc, current) =>
+    current.width < acc.width ? current : acc
   );
 }

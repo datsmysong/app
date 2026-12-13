@@ -35,6 +35,20 @@ test("maps a full track, picking the smallest artwork at least 46px wide", () =>
   });
 });
 
+test("skips artwork narrower than 46px even when it comes first", () => {
+  const track = spotifyTrack({
+    album: {
+      name: "Album",
+      images: [
+        { url: "https://i.scdn.co/image/tiny", width: 32, height: 32 },
+        { url: "https://i.scdn.co/image/large", width: 640, height: 640 },
+        { url: "https://i.scdn.co/image/small", width: 64, height: 64 },
+      ],
+    },
+  });
+  assert.equal(spotifyTrackToJSON(track)?.imgUrl, "https://i.scdn.co/image/small");
+});
+
 test("keeps a track whose album has no artwork, with an empty image", () => {
   const track = spotifyTrack({ album: { name: "Album", images: [] } });
   assert.equal(spotifyTrackToJSON(track)?.imgUrl, "");
