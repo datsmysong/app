@@ -1,23 +1,85 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
-
+# One weekly pull request per ecosystem for minor and patch updates; majors arrive one by one.
+# Every update waits a week after its release, so a compromised version has time to be pulled.
 version: 2
+
 updates:
-  #- package-ecosystem: "npm"
-  #  directory: "/expo"
-  #  schedule:
-  #    interval: "weekly"
-  - package-ecosystem: "npm"
-    directory: "/backend"
+  - package-ecosystem: npm
+    directory: /backend
     schedule:
-      interval: "weekly"
+      interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       backend:
-        patterns:
-          - "*"
+        update-types: [minor, patch]
     ignore:
       # TypeScript 7 has no JavaScript API yet, which typescript-eslint and ts-node need.
-      - dependency-name: "typescript"
+      - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /commons
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      commons:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /expo
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      expo:
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 has no JavaScript API yet, which typescript-eslint needs.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Each Expo SDK pins these packages: they move with the SDK through `npx expo install --fix`,
+      # and `npx expo install --check` lists any that drift. The list is the project's dependencies
+      # found in expo/bundledNativeModules.json.
+      - dependency-name: expo
+      - dependency-name: expo-*
+      - dependency-name: react
+      - dependency-name: react-dom
+      - dependency-name: react-native
+      - dependency-name: react-native-gesture-handler
+      - dependency-name: react-native-reanimated
+      - dependency-name: react-native-safe-area-context
+      - dependency-name: react-native-screens
+      - dependency-name: react-native-svg
+      - dependency-name: react-native-web
+      - dependency-name: react-native-webview
+      - dependency-name: react-native-worklets
+      - dependency-name: "@react-native-async-storage/async-storage"
+      - dependency-name: "@react-native-community/netinfo"
+      - dependency-name: "@react-native-community/slider"
+      - dependency-name: "@sentry/react-native"
+      # React's types follow the React version the SDK pins.
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ["*"]
