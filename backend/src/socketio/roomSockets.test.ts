@@ -51,6 +51,8 @@ test("a socket without a valid token is refused before any room data", async (t)
     assert.deepEqual(refused.data, { reason: "signed-out" }, JSON.stringify(auth));
     assert.equal(refused.queueSeen, false);
   }
+  assert.equal(server.liveRooms.getRoom(ids.room), null);
+  assert.deepEqual(server.platform.lookups, []);
 });
 
 test("only the room's current members are let in", async (t) => {
@@ -60,6 +62,7 @@ test("only the room's current members are let in", async (t) => {
   const stranger = await refusal(server.client({ token: tokens.mallory }));
   assert.deepEqual(stranger.data, { reason: "not-a-member" });
   assert.equal(stranger.queueSeen, false);
+  assert.equal(server.liveRooms.getRoom(ids.room), null);
 
   server.members.set(ids.mallory, { hasLeft: false, banned: true });
   const banned = await refusal(server.client({ token: tokens.mallory }));
