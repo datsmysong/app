@@ -167,6 +167,7 @@ test("room settings", async (t) => {
     for (const invalid of [
       { voteSkippingPercentage: -1 },
       { voteSkippingPercentage: 101 },
+      { voteSkippingPercentage: 55.5 },
       { maxMusicPerUser: 0 },
       { maxMusicPerUser: 999 },
       { maxMusicDuration: -1 },
@@ -412,4 +413,15 @@ test("a room's name and code fit the database", async () => {
       assert.equal(response.statusCode, 400, `${field}: "${invalid}"`);
     }
   }
+});
+
+test("a room's vote skipping percentage is a whole number", async () => {
+  const { app } = testApp();
+  const response = await app.inject({
+    method: "POST",
+    url: "/rooms/create",
+    headers: bearer(tokens.alice),
+    payload: { ...newRoom, voteSkippingNeeded: 55.5 },
+  });
+  assert.equal(response.statusCode, 400);
 });

@@ -6,7 +6,7 @@ import type { RoomRules } from "../lib/store";
 
 export const roomRulesSchema = {
   voteSkipping: { type: "boolean" },
-  voteSkippingPercentage: { type: "number", minimum: 0, maximum: 100 },
+  voteSkippingPercentage: { type: "integer", minimum: 0, maximum: 100 },
   maxMusicPerUser: { type: "integer", minimum: 1, maximum: 100 },
   // In seconds: up to a day, for long mixes.
   maxMusicDuration: { type: "integer", minimum: 1, maximum: 86400 },
