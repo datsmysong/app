@@ -73,6 +73,8 @@ export default class Room {
   private votesToSkipPlayingTrack = new Set<string>();
   private playbackState: PlayingJSONTrack | null = null;
   private previousPlaybackState: PlayingJSONTrack | null = null;
+  /** The last track the player refused when the queue moved on to it. */
+  private refusedOnce: RoomJSONTrack | null = null;
 
   private constructor(
     readonly id: string,
@@ -326,7 +328,20 @@ export default class Room {
   async playNext(): Promise<Response<void>> {
     const nextTrack = this.takeNext();
     if (!nextTrack) return { data: null, error: "No track to play" };
-    return this.play(nextTrack);
+    const response = await this.play(nextTrack);
+    if (!response.error) {
+      this.refusedOnce = null;
+      return response;
+    }
+    // A player that could not answer gets a second chance; a track refused
+    // twice in a row is one it cannot play, and would block the queue.
+    if (this.refusedOnce === nextTrack) {
+      this.refusedOnce = null;
+    } else {
+      this.refusedOnce = nextTrack;
+      this.putBack(nextTrack);
+    }
+    return response;
   }
 
   /** Hands a track to the player, and records it as played once it took it. */

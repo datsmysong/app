@@ -716,6 +716,32 @@ test("a track the player refuses stays queued, and is not played again", async (
   assert.deepEqual(room?.getHistory(), []);
 });
 
+test("a track the player refuses when the queue moves on gets one more try", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  server.remote.playTrackError = "Track unavailable";
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+  await room.add(trackUrl("refused"), ids.bob);
+  await room.add(trackUrl("next"), ids.bob);
+  const urls = () => room.getQueue().map((track) => track.url);
+
+  await room.playNext();
+  assert.deepEqual(urls(), [trackUrl("refused"), trackUrl("next")]);
+  await room.playNext();
+  assert.deepEqual(urls(), [trackUrl("next")]);
+
+  server.remote.playTrackError = null;
+  await room.playNext();
+  assert.deepEqual(urls(), []);
+  assert.deepEqual(
+    room.getHistory().map((track) => track.url),
+    [trackUrl("next")]
+  );
+});
+
 test("a track goes to the history once the player takes it", async (t) => {
   const server = await liveRoomServer();
   t.after(server.close);
