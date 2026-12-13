@@ -3,28 +3,60 @@ import type { FastifyRequest } from "fastify";
 
 // In production the only peer is cloudflared, on the private Docker network.
 // In development it is the developer's own machine.
-const privateNetworks = new BlockList();
-privateNetworks.addSubnet("127.0.0.0", 8, "ipv4");
-privateNetworks.addSubnet("10.0.0.0", 8, "ipv4");
-privateNetworks.addSubnet("172.16.0.0", 12, "ipv4");
-privateNetworks.addSubnet("192.168.0.0", 16, "ipv4");
-privateNetworks.addAddress("::1", "ipv6");
-privateNetworks.addSubnet("fc00::", 7, "ipv6");
+const PRIVATE_NETWORKS =
+  "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7";
 
-function isPrivateAddress(address: string | undefined) {
-  if (!address) return false;
+/**
+ * Parses a comma-separated list of CIDR ranges, such as `172.18.0.0/16`, or
+ * single addresses. Throws on anything else, so a typo cannot silently trust
+ * nobody, or everybody.
+ */
+export function networksFrom(cidrs: string): BlockList {
+  const networks = new BlockList();
+  for (const cidr of cidrs.split(",").map((entry) => entry.trim())) {
+    const [address, prefix, ...rest] = cidr.split("/");
+    const family = isIP(address);
+    const maxBits = family === 4 ? 32 : 128;
+    const bits = prefix === undefined ? maxBits : Number(prefix);
+    if (
+      !family ||
+      rest.length > 0 ||
+      (prefix !== undefined && !/^\d+$/.test(prefix)) ||
+      bits > maxBits
+    ) {
+      throw new Error(`Invalid CIDR range in TRUSTED_PROXY_CIDRS: "${cidr}"`);
+    }
+    networks.addSubnet(address, bits, family === 4 ? "ipv4" : "ipv6");
+  }
+  return networks;
+}
+
+/** The peers allowed to say who the visitor is. */
+const trustedProxies = networksFrom(
+  process.env.TRUSTED_PROXY_CIDRS || PRIVATE_NETWORKS
+);
+
+/** Unmaps `::ffff:192.0.2.1`, which is how a dual-stack socket shows an IPv4 peer. */
+function unmapped(address: string) {
   const ipv4 = address.replace(/^::ffff:/i, "");
-  if (isIP(ipv4) === 4) return privateNetworks.check(ipv4, "ipv4");
-  return isIP(address) === 6 && privateNetworks.check(address, "ipv6");
+  return isIP(ipv4) === 4 ? ipv4 : address;
+}
+
+function isTrustedAddress(address: string | undefined) {
+  if (!address) return false;
+  const peer = unmapped(address);
+  const family = isIP(peer);
+  if (!family) return false;
+  return trustedProxies.check(peer, family === 4 ? "ipv4" : "ipv6");
 }
 
 /**
  * Fastify's `trustProxy`: trusts exactly one hop, and only when that hop
- * connects from a private address, so a client that reaches the server
+ * connects from a trusted proxy address, so a client that reaches the server
  * directly cannot forge `X-Forwarded-*`.
  */
 export function isTrustedProxy(address: string, hop: number) {
-  return hop === 0 && isPrivateAddress(address);
+  return hop === 0 && isTrustedAddress(address);
 }
 
 /**
@@ -37,7 +69,7 @@ export function clientIp(request: FastifyRequest) {
   if (
     typeof fromCloudflare === "string" &&
     isIP(fromCloudflare) &&
-    isPrivateAddress(request.socket.remoteAddress)
+    isTrustedAddress(request.socket.remoteAddress)
   ) {
     return fromCloudflare;
   }
