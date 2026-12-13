@@ -56,6 +56,15 @@ export function appDestination(raw: string | undefined): AppDestination | null {
 }
 
 /**
+ * A screen of the app, as a path such as `/join/abc`, that an email may lead
+ * back to on the web app. Never a URL, so it cannot lead anywhere else.
+ */
+export function appPath(raw: string | undefined): string | null {
+  if (!raw || raw.length > 512) return null;
+  return /^\/(?![/\\])[\w\-.~!$&'()*+,;=:@%/?]*$/.test(raw) ? raw : null;
+}
+
+/**
  * The Supabase authorization page a sign-in starts on, when it will come back
  * through this API's `/auth/callback` to one of the app's destinations.
  * HTTPS only, except for a Supabase running on this machine.

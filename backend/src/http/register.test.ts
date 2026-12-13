@@ -20,7 +20,7 @@ function supabaseSignUp(
       }
       // With confirmation on, Supabase hides an existing address behind a
       // made-up user without identities.
-      return json({
+      const user = {
         id: `account-of-${email}`,
         aud: "authenticated",
         email,
@@ -28,6 +28,16 @@ function supabaseSignUp(
         created_at: "2026-01-01T00:00:00Z",
         app_metadata: {},
         user_metadata: {},
+      };
+      if (confirmEmail) return json(user);
+      // With it off, the new account is signed in at once.
+      return json({
+        access_token: "access",
+        refresh_token: "refresh",
+        token_type: "bearer",
+        expires_in: 3600,
+        expires_at: 4102444800,
+        user,
       });
     },
   });
@@ -61,6 +71,7 @@ test("signing up says the same whether or not the email has an account", async (
   assert.equal(fresh.statusCode, 200);
   assert.equal(taken.statusCode, fresh.statusCode);
   assert.equal(taken.body, fresh.body);
+  assert.equal(fresh.json().next, "confirm-email");
   assert.deepEqual(calls.createProfile, [
     { accountId: "account-of-carol@example.com", nickname: "carol", username: "carol" },
   ]);
@@ -73,6 +84,37 @@ test("signing up says the same even with email confirmation off", async (t) => {
   const taken = await register(app, { ...newPerson, email: "taken@example.com", username: "dave" });
   assert.equal(taken.statusCode, fresh.statusCode);
   assert.equal(taken.body, fresh.body);
+  // Nobody has an email to check: the app tells them to sign in instead.
+  assert.equal(fresh.json().next, "sign-in");
+});
+
+test("the confirmation email leads back to the screen the person signed up from", async (t) => {
+  const sent = supabaseSignUp(t);
+  const { app } = testApp();
+  await register(app, newPerson);
+  await register(app, { ...newPerson, username: "carol2", returnTo: "/join/AB12?from=qr" });
+  const redirectTo = (i: number) => new URL(sent[i].url).searchParams.get("redirect_to");
+  assert.equal(redirectTo(0), "https://datsmysong.test");
+  assert.equal(redirectTo(1), "https://datsmysong.test/join/AB12?from=qr");
+});
+
+test("a confirmation email only ever leads to the web app", async (t) => {
+  const sent = supabaseSignUp(t);
+  const { app } = testApp();
+  for (const returnTo of [
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "javascript:alert(1)",
+    "join/AB12",
+    "/join/AB12#x",
+    "/join/\nAB12",
+    "",
+  ]) {
+    const response = await register(app, { ...newPerson, returnTo });
+    assert.equal(response.statusCode, 400, returnTo);
+  }
+  assert.deepEqual(sent, []);
 });
 
 test("signing up again finishes an account whose profile is missing, and only that", async (t) => {
