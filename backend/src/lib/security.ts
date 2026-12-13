@@ -50,34 +50,8 @@ const signInPopupHelmet = {
   crossOriginOpenerPolicy: false,
 } satisfies FastifyHelmetOptions;
 
-/**
- * The OAuth pages run inline scripts and close or leave their popup, so they
- * allow inline code. They still cannot be framed.
- */
-const signInPageHelmet = {
-  ...signInPopupHelmet,
-  contentSecurityPolicy: {
-    useDefaults: false,
-    directives: {
-      defaultSrc: ["'none'"],
-      scriptSrc: ["'unsafe-inline'"],
-      styleSrc: ["'unsafe-inline'", "https://fonts.googleapis.com"],
-      fontSrc: ["https://fonts.gstatic.com"],
-      frameAncestors: ["'none'"],
-      baseUri: ["'none'"],
-      formAction: ["'none'"],
-    },
-  },
-} satisfies FastifyHelmetOptions;
-
 /** Sign-in routes that answer JSON or redirect: the API's strict policy. */
 export const signInRouteOptions = {
   config: { rateLimit: signInRateLimit },
   helmet: signInPopupHelmet,
-};
-
-/** Sign-in routes that answer an HTML page with an inline script. */
-export const signInPageOptions = {
-  config: { rateLimit: signInRateLimit },
-  helmet: signInPageHelmet,
 };

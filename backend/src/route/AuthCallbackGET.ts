@@ -1,174 +1,94 @@
-import { PostgrestError } from "@supabase/supabase-js";
-import { BoundService } from "commons/database-types-utils";
 import { FastifyReply, FastifyRequest } from "fastify";
+import { BadRequestError } from "../lib/errors";
+import { serviceIds } from "../lib/linkProviders";
+import { appDestination } from "../lib/signInDestinations";
 import createClient from "../lib/supabase";
-import { adminSupabase } from "../lib/clients";
+import {
+  clearAuthCookies,
+  verifierCookieName,
+  verifierOnlyCookieMethods,
+} from "../lib/supabaseCookies";
 
-export class StreamingService {
-  static readonly Spotify = new StreamingService(
-    "a2d17b25-d87e-42af-9e79-fd4df6b59222",
-    "spotify"
-  );
-  static readonly SoundCloud = new StreamingService(
-    "c99631a2-f06c-4076-80c2-13428944c3a8",
-    "soundcloud"
-  );
+export const signInCallbackSchema = {
+  querystring: {
+    type: "object",
+    required: ["redirect_url"],
+    properties: {
+      redirect_url: { type: "string", maxLength: 2048 },
+      code: { type: "string", maxLength: 512 },
+    },
+  },
+} as const;
 
-  private constructor(
-    public readonly id: string,
-    public readonly providerName: string
-  ) {}
-}
+type Query = { redirect_url: string; code?: string };
 
+/**
+ * Supabase sends the browser here with a sign-in code. The code is traded for
+ * a session with the verifier `/auth/redirection` kept, and the session goes
+ * back to the app in the URL fragment, to the app's own addresses only.
+ */
 export default async function AuthCallbackGET(
   request: FastifyRequest,
-  response: FastifyReply
+  reply: FastifyReply
 ) {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  if (!supabaseUrl)
-    return response.code(400).send({ error: "Missing SUPABASE_URL" });
-  const supabaseId = supabaseUrl.split(".")[0].split("//")[1];
-
-  if (!request.cookies["sb-" + supabaseId + "-auth-token-code-verifier"]) {
-    return response
-      .code(400)
-      .send({ error: "Missing cookie auth-token-code-verifier " });
+  const { redirect_url, code } = request.query as Query;
+  const destination = appDestination(redirect_url);
+  if (!destination) {
+    throw new BadRequestError("This sign-in does not lead back to the app");
   }
-  const supabase = createClient({
-    request,
-    response,
-  });
-  const code = (
-    request.query as {
-      code: string;
-    }
-  ).code;
-  if (!code) response.code(400).send({ error: "Missing code" });
+  if (!code) throw new BadRequestError("This sign-in has no code");
 
-  const { data } = await supabase.auth.exchangeCodeForSession(code);
-  if (!data.session)
-    return response.code(400).send({ error: "Missing session" });
-  const providerName = data.session.user.app_metadata.provider;
-  if (!providerName)
-    return response.code(400).send({ error: "Missing provider name" });
+  const hasVerifier = request.cookies[verifierCookieName()] !== undefined;
+  const supabase = createClient(verifierOnlyCookieMethods(request.cookies));
+  clearAuthCookies(request, reply);
+  if (!hasVerifier) {
+    throw new BadRequestError("This sign-in has expired, start again from the app");
+  }
 
-  // verify if user already have an user_profile (if new acc, create one)
-  let userProfileId = await getUserProfile(data.user.id);
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+  if (!data.session) {
+    request.log.warn(
+      { reason: error?.code, status: error?.status },
+      "Supabase refused the sign-in code"
+    );
+    throw new BadRequestError("This sign-in has expired, start again from the app");
+  }
+  const { session, user } = data;
+  const store = request.server.store;
 
-  if (!userProfileId) {
-    // New account
-    const { userProfileId: newUserProfileId, error } = await createAccount({
-      displayName: data.user.user_metadata.full_name,
-      accountId: data.user.id,
+  let profileId = await store.profileIdForAccount(user.id);
+  if (!profileId) {
+    const created = await store.createProfile({
+      accountId: user.id,
+      nickname: user.user_metadata.full_name,
       username: null,
     });
-    if (error || !newUserProfileId) {
-      request.log.error("Impossible to create account: " + error);
-      return response.code(500).send({ error: error });
-    }
-    userProfileId = newUserProfileId;
+    // Without a username, no other profile can be in the way.
+    if (created.outcome !== "created") throw new Error("Profile not created");
+    profileId = created.profileId;
   }
 
-  if (shouldStoreTokens(providerName)) {
-    const providerToken = data.session.provider_token;
-    const providerRefreshToken = data.session.provider_refresh_token;
-
-    if (!providerToken || !providerRefreshToken)
-      return response
-        .code(400)
-        .send({ error: "Missing provider token from " + providerName });
-    const providerTokenEnd = new Date();
-    providerTokenEnd.setHours(providerTokenEnd.getHours() + 1);
-    const timestampZProviderTokenEnd = providerTokenEnd.toISOString();
-
-    const error = await upsertService({
-      access_token: providerToken,
-      refresh_token: providerRefreshToken,
-      expires_in: timestampZProviderTokenEnd,
-      user_profile_id: userProfileId,
-      service_id: StreamingService.Spotify.id,
+  if (user.app_metadata.provider === "spotify") {
+    const { provider_token, provider_refresh_token } = session;
+    if (!provider_token || !provider_refresh_token) {
+      throw new BadRequestError("Spotify did not share access to your account");
+    }
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + 1);
+    await store.bindService(profileId, serviceIds.spotify, {
+      accessToken: provider_token,
+      refreshToken: provider_refresh_token,
+      expiresAt: expiresAt.toISOString(),
     });
-
-    if (error) {
-      request.log.error(error, "Upsert impossible");
-      return response.code(500).send({ error: "Server error." });
-    }
   }
 
-  const { refresh_token, access_token } = data.session;
-  const redirectUrl = decodeURIComponent(request.url).split("redirect_url=")[1];
-
-  // redirect user to the redirect url with the refresh token
-  return response.redirect(
-    redirectUrl +
+  const returnTo = new URL(destination.url);
+  returnTo.hash = "";
+  return reply.redirect(
+    returnTo.href +
       "#tokens=" +
-      encodeURIComponent(refresh_token) +
+      encodeURIComponent(session.refresh_token) +
       ";" +
-      encodeURIComponent(access_token)
+      encodeURIComponent(session.access_token)
   );
 }
-
-const getUserProfile = async (userId: string): Promise<string | null> => {
-  const { data: userData } = await adminSupabase
-    .from("user_profile")
-    .select("*")
-    .eq("account_id", userId)
-    .single();
-  return userData?.user_profile_id ?? null;
-};
-
-export const createAccount = async ({
-  displayName,
-  accountId,
-  username,
-}: {
-  displayName: string;
-  accountId: string;
-  username: string | null;
-}): Promise<{ userProfileId: string | null; error: PostgrestError | null }> => {
-  const { data, error } = await adminSupabase
-    .from("profile")
-    .insert({
-      nickname: displayName,
-    })
-    .select("*")
-    .single();
-
-  const user_profile_id = data?.id;
-
-  if (!user_profile_id)
-    return {
-      userProfileId: null,
-      error: error,
-    };
-
-  const { error: errorUserprofile } = await adminSupabase
-    .from("user_profile")
-    .insert({
-      account_id: accountId,
-      user_profile_id: user_profile_id,
-      username: username, // Add the missing 'username' property
-    });
-  if (errorUserprofile)
-    return {
-      userProfileId: null,
-      error: errorUserprofile,
-    };
-  return {
-    userProfileId: user_profile_id,
-    error: null,
-  };
-};
-
-const upsertService = async (
-  service: BoundService
-): Promise<PostgrestError | null> => {
-  const { error } = await adminSupabase.from("bound_services").upsert(service);
-  return error;
-};
-
-const shouldStoreTokens = (providerName: string): boolean => {
-  return Object.values(StreamingService).find(
-    (service) => service.providerName === providerName
-  );
-};

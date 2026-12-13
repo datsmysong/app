@@ -41,6 +41,7 @@ export const signInWithProvider = async ({
   if (error || !data || !data.url) {
     console.error("error", error ? error : "No data url");
     Alert.alert("Une erreur est survenue, impossible de contacter le serveur");
+    return;
   }
 
   // Backend need verify the user, so we use it to add the cookie on the WebBrowser
@@ -60,7 +61,7 @@ export const signInWithProvider = async ({
   const urlBackendRedirection =
     baseUrl +
     "/auth/redirection?redirect_url=" +
-    data.url +
+    encodeURIComponent(data.url) +
     "#code_verifier=" +
     urlEncodedCodeVerifier;
 

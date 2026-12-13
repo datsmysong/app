@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test, type TestContext } from "node:test";
+import vm from "node:vm";
+import { serviceIds } from "../lib/linkProviders";
+import {
+  fakeNetwork,
+  json,
+  SUPABASE,
+  supabaseSession,
+} from "../testing/fakeNetwork";
+import { testApp } from "../testing/fakes";
+
+const BACKEND = "https://api.datsmysong.test";
+const FRONTEND = "https://datsmysong.test";
+const verifierCookie = "sb-127-auth-token-code-verifier";
+const verifier = "a".repeat(112);
+
+function authorizeUrl(redirectUrl = FRONTEND) {
+  const url = new URL(`${SUPABASE}/auth/v1/authorize`);
+  url.searchParams.set("provider", "google");
+  url.searchParams.set(
+    "redirect_to",
+    `${BACKEND}/auth/callback?redirect_url=${redirectUrl}&sb_flow_id=flow`
+  );
+  url.searchParams.set("code_challenge", "challenge");
+  url.searchParams.set("code_challenge_method", "s256");
+  return url.href;
+}
+
+function inDevelopment(t: TestContext) {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "development";
+  t.after(() => {
+    process.env.NODE_ENV = previous;
+  });
+}
+// ─── /auth/redirection ───────────────────────────────────────────────────────
+
+test("the redirection page sends the browser on to Supabase only", async () => {
+  const { app } = testApp();
+  const target = authorizeUrl();
+  for (const url of [
+    // As the app sends it from now on.
+    `/auth/redirection?redirect_url=${encodeURIComponent(target)}`,
+    // As earlier builds send it, unencoded.
+    `/auth/redirection?redirect_url=${target}`,
+  ]) {
+    const response = await app.inject({ url });
+    assert.equal(response.statusCode, 200, url);
+    const settings = JSON.parse(
+      response.body.match(/<script type="application\/json" id="settings">(.*?)<\/script>/)![1]
+    );
+    assert.deepEqual(settings, { target, verifierCookie });
+  }
+});
+
+test("the redirection page refuses any other destination", async () => {
+  const { app } = testApp();
+  const refused = [
+    "javascript:document.title=document.cookie;void(0)",
+    "https://evil.example/authorize",
+    "data:text/html,hello",
+    `${SUPABASE}/auth/v1/verify?redirect_to=${FRONTEND}`,
+    // Supabase, but coming back somewhere else.
+    authorizeUrl("https://evil.example/collect"),
+    authorizeUrl().replace(encodeURIComponent(BACKEND), encodeURIComponent("https://evil.example")),
+    "https://accounts.spotify.com/authorize",
+  ];
+  for (const redirectUrl of refused) {
+    for (const url of [
+      `/auth/redirection?redirect_url=${redirectUrl}#code_verifier=planted`,
+      `/auth/redirection?redirect_url=${encodeURIComponent(redirectUrl)}`,
+    ]) {
+      const response = await app.inject({ url });
+      assert.equal(response.statusCode, 400, url);
+      assert.doesNotMatch(response.body, /<script|javascript|evil|location/i, url);
+      assert.equal(response.headers["set-cookie"], undefined, url);
+    }
+  }
+  const missing = await app.inject({ url: "/auth/redirection" });
+  assert.equal(missing.statusCode, 400);
+});
+
+test("only the redirection page's own script may run", async () => {
+  const { app } = testApp();
+  const response = await app.inject({
+    url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
+  });
+  const policy = String(response.headers["content-security-policy"]);
+  const script = response.body.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const hash = createHash("sha256").update(script).digest("base64");
+  const scriptSrc = policy.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src"));
+  assert.equal(scriptSrc, `script-src 'sha256-${hash}'`);
+  assert.match(policy, /frame-ancestors 'none'/);
+});
+
+/** Runs the redirection page's script in a fake browser. */
+async function runRedirectionPage(fragment: string, protocol = "https:") {
+  const { app } = testApp();
+  const response = await app.inject({
+    url: `/auth/redirection?redirect_url=${encodeURIComponent(authorizeUrl())}`,
+  });
+  const settings = response.body.match(/id="settings">(.*?)<\/script>/)![1];
+  const script = response.body.match(/<script>([\s\S]*?)<\/script>/)![1];
+  const cookies: string[] = [];
+  const navigations: string[] = [];
+  const elements: Record<string, { textContent: string; hidden?: boolean }> = {
+    settings: { textContent: settings },
+    status: { textContent: "Redirection en cours..." },
+    loader: { textContent: "" },
+  };
+  vm.runInNewContext(script, {
+    URLSearchParams,
+    JSON,
+    document: {
+      getElementById: (id: string) => elements[id],
+      set cookie(value: string) {
+        cookies.push(value);
+      },
+    },
+    location: {
+      hash: fragment,
+      protocol,
+      replace: (url: string) => navigations.push(url),
+    },
+  });
+  return { cookies, navigations, status: elements.status.textContent };
+}
+
+test("the redirection page keeps the verifier for the callback only, briefly", async () => {
+  const { cookies, navigations } = await runRedirectionPage(
+    `#code_verifier=${verifier}`
+  );
+  assert.deepEqual(cookies, [
+    `${verifierCookie}=${verifier}; Path=/auth/callback; Max-Age=600; SameSite=Lax; Secure`,
+  ]);
+  assert.deepEqual(navigations, [authorizeUrl()]);
+
+  const local = await runRedirectionPage(`#code_verifier=${verifier}`, "http:");
+  assert.doesNotMatch(local.cookies[0], /Secure/);
+});
+
+test("the redirection page writes no cookie from a malformed verifier", async () => {
+  for (const fragment of [
+    "",
+    "#code_verifier=short",
+    `#code_verifier=${verifier}%3B%20Domain%3Ddatsmysong.app`,
+    `#code_verifier=${verifier};Path=/`,
+  ]) {
+    const { cookies, navigations, status } = await runRedirectionPage(fragment);
+    assert.deepEqual(cookies, [], fragment);
+    assert.deepEqual(navigations, [], fragment);
+    assert.match(status, /plus valide/);
+  }
+});
+
+// ─── /auth/callback ──────────────────────────────────────────────────────────
+
+const callback = (redirectUrl: string, code = "code") =>
+  `/auth/callback?code=${code}&redirect_url=${encodeURIComponent(redirectUrl)}`;
+
+test("a sign-in never sends its session to another site", async (t) => {
+  const sent = fakeNetwork(t, {});
+  const { app } = testApp();
+  for (const redirectUrl of [
+    "https://evil.example/collect",
+    "javascript:alert(1)",
+    "http://localhost:8081",
+    "exp://192.168.1.10:8081",
+    "https://datsmysong.test.evil.example",
+    "",
+  ]) {
+    const response = await app.inject({
+      url: callback(redirectUrl),
+      cookies: { [verifierCookie]: verifier },
+    });
+    assert.equal(response.statusCode, 400, redirectUrl);
+    assert.equal(response.headers.location, undefined, redirectUrl);
+    assert.doesNotMatch(response.body, /tokens=/);
+  }
+  // Earlier versions split the URL instead of reading the parameter.
+  const smuggled = await app.inject({
+    url: "/auth/callback?code=code&x=redirect_url=https://evil.example&redirect_url=https://evil.example",
+    cookies: { [verifierCookie]: verifier },
+  });
+  assert.equal(smuggled.statusCode, 400);
+  assert.deepEqual(sent, [], "no code was traded");
+});
+
+function supabaseTokenEndpoint(t: TestContext, session = supabaseSession("alice-account")) {
+  return fakeNetwork(t, {
+    [`${SUPABASE}/auth/v1/token?grant_type=pkce`]: () => json(session),
+  });
+}
+
+test("a sign-in returns its session to the web app", async (t) => {
+  const sent = supabaseTokenEndpoint(t);
+  const { app } = testApp();
+  const response = await app.inject({
+    url: callback(`${FRONTEND}/auth?sb_flow_id=x#old`),
+    cookies: {
+      [verifierCookie]: verifier,
+      "sb-127-auth-token": "an-old-session",
+      unrelated: "kept",
+    },
+  });
+
+  assert.equal(response.statusCode, 302);
+  const session = supabaseSession("alice-account");
+  assert.equal(
+    response.headers.location,
+    `${FRONTEND}/auth?sb_flow_id=x#tokens=${encodeURIComponent(session.refresh_token)};${encodeURIComponent(session.access_token)}`
+  );
+  assert.equal(JSON.parse(sent[0].body).code_verifier, verifier);
+
+  const cleared = response.cookies.map((c) => `${c.name} ${c.path} ${c.value}`);
+  assert.deepEqual(cleared.sort(), [
+    "sb-127-auth-token / ",
+    `${verifierCookie} / `,
+    `${verifierCookie} /auth/callback `,
+  ]);
+});
+
+test("a sign-in returns its session to the native app", async (t) => {
+  supabaseTokenEndpoint(t);
+  const { app } = testApp();
+  const response = await app.inject({
+    url: callback("datsmysong://"),
+    cookies: { [verifierCookie]: verifier },
+  });
+  assert.equal(response.statusCode, 302);
+  assert.match(String(response.headers.location), /^datsmysong:\/\/#tokens=refresh-of-alice-account;/);
+});
+
+test("development also returns to Expo Go and local servers", async (t) => {
+  inDevelopment(t);
+  supabaseTokenEndpoint(t);
+  const { app } = testApp();
+  for (const redirectUrl of ["exp://192.168.1.10:8081", "http://localhost:8081"]) {
+    const response = await app.inject({
+      url: callback(redirectUrl),
+      cookies: { [verifierCookie]: verifier },
+    });
+    assert.equal(response.statusCode, 302, redirectUrl);
+    assert.ok(String(response.headers.location).startsWith(redirectUrl), redirectUrl);
+  }
+});
+
+test("a sign-in without its verifier trades nothing", async (t) => {
+  const sent = supabaseTokenEndpoint(t);
+  const { app } = testApp();
+  const response = await app.inject({ url: callback(FRONTEND) });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(sent, []);
+});
+
+test("a refused sign-in code shows no detail from Supabase", async (t) => {
+  fakeNetwork(t, {
+    [`${SUPABASE}/auth/v1/token`]: () =>
+      json({ code: "flow_state_not_found", msg: "invalid flow state, no valid flow state found" }, 404),
+  });
+  const { app } = testApp();
+  const response = await app.inject({
+    url: callback(FRONTEND),
+    cookies: { [verifierCookie]: verifier },
+  });
+  assert.equal(response.statusCode, 400);
+  assert.doesNotMatch(response.body, /flow state/);
+});
+
+test("a first sign-in creates the profile, and Spotify's binds the account", async (t) => {
+  supabaseTokenEndpoint(t, supabaseSession("new-account", { provider: "spotify" }));
+  const { app, calls, bindings } = testApp();
+  const response = await app.inject({
+    url: callback(FRONTEND),
+    cookies: { [verifierCookie]: verifier },
+  });
+  assert.equal(response.statusCode, 302);
+  assert.deepEqual(calls.createProfile, [
+    { accountId: "new-account", nickname: "Alice Martin", username: null },
+  ]);
+  const bound = bindings.get(`profile-of-new-account ${serviceIds.spotify}`);
+  assert.equal(bound?.accessToken, "spotify-access");
+  assert.equal(bound?.refreshToken, "spotify-refresh");
+});

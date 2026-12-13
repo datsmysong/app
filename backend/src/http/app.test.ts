@@ -115,8 +115,15 @@ test("account routes have a stricter limit", async () => {
 test("a party on one network can all sign in within a minute", async () => {
   const { app } = testApp();
   const guests = 30;
+  const authorize = new URL("http://127.0.0.1:9/auth/v1/authorize");
+  authorize.searchParams.set(
+    "redirect_to",
+    "https://api.datsmysong.test/auth/callback?redirect_url=datsmysong://"
+  );
   for (let i = 0; i < guests; i++) {
-    const response = await app.inject({ url: "/auth/redirection" });
+    const response = await app.inject({
+      url: `/auth/redirection?redirect_url=${encodeURIComponent(authorize.href)}`,
+    });
     assert.equal(response.statusCode, 200, `guest ${i + 1}`);
   }
 });
@@ -234,15 +241,6 @@ test("API responses carry security headers", async () => {
   assert.equal(headers["x-content-type-options"], "nosniff");
   assert.equal(headers["referrer-policy"], "no-referrer");
   assert.equal(headers["x-frame-options"], "SAMEORIGIN");
-});
-
-test("OAuth pages may run their inline script but not be framed", async () => {
-  const { app } = testApp();
-  const { headers } = await app.inject({ url: "/auth/redirection" });
-  const policy = String(headers["content-security-policy"]);
-  assert.match(policy, /script-src 'unsafe-inline'/);
-  assert.match(policy, /frame-ancestors 'none'/);
-  assert.equal(headers["cross-origin-opener-policy"], undefined);
 });
 
 test("sign-in routes that answer JSON or redirect allow no script", async () => {

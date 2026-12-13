@@ -172,3 +172,31 @@ test("cookie values are decoded once more, as before", () => {
     { name: "theme", value: "100%" },
   ]);
 });
+
+test("a sign-in on the API reads its verifier and nothing else", async () => {
+  const { verifierOnlyCookieMethods } = await import("./supabaseCookies");
+  const previous = process.env.SUPABASE_URL;
+  process.env.SUPABASE_URL = supabaseUrl;
+  try {
+    const { fetchImpl, verifiers } = tokenEndpoint();
+    const cookies = fastifyCookie.parse(
+      `${verifierCookie}=0123abcd; ${sessionCookie}=old-session; theme=dark`
+    );
+    const methods = verifierOnlyCookieMethods(cookies);
+    const client = createServerClient(supabaseUrl, "anon-key", {
+      cookieEncoding: "raw",
+      cookies: methods,
+      global: { fetch: fetchImpl },
+    });
+
+    const { data } = await client.auth.exchangeCodeForSession("code");
+
+    assert.deepEqual(verifiers, ["0123abcd"]);
+    assert.equal(data.session?.user.id, "user-id");
+    assert.deepEqual(await methods.getAll(), [
+      { name: verifierCookie, value: "\"0123abcd\"" },
+    ]);
+  } finally {
+    process.env.SUPABASE_URL = previous;
+  }
+});

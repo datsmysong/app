@@ -58,3 +58,42 @@ export function fastifyCookieMethods(context: {
     },
   };
 }
+
+/** The cookies supabase-js names after the project: `sb-<project ref>-auth-token…`. */
+export function authCookiePrefix() {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  if (!supabaseUrl) throw new Error("Missing SUPABASE_URL");
+  return `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
+}
+
+export const verifierCookieName = () => `${authCookiePrefix()}-code-verifier`;
+
+/**
+ * Lets a sign-in read its PKCE verifier and nothing else, and keep nothing:
+ * the session goes to the app, never into a cookie on the API.
+ */
+export function verifierOnlyCookieMethods(
+  cookies: Record<string, string | undefined>
+): CookieMethodsServer {
+  const name = verifierCookieName();
+  return {
+    getAll: () =>
+      readAuthCookies(cookies).filter((cookie) => cookie.name === name),
+    setAll: () => {},
+  };
+}
+
+/**
+ * Removes the verifier, which works once, and the session cookies earlier
+ * versions of the API kept, which nothing reads any more.
+ */
+export function clearAuthCookies(request: FastifyRequest, reply: FastifyReply) {
+  const prefix = authCookiePrefix();
+  for (const name of Object.keys(request.cookies)) {
+    if (!name.startsWith(prefix)) continue;
+    reply.clearCookie(name, { path: "/" });
+    if (name === verifierCookieName()) {
+      reply.clearCookie(name, { path: "/auth/callback" });
+    }
+  }
+}
