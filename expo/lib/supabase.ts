@@ -6,7 +6,6 @@ import "react-native-url-polyfill/auto";
 // import * as SecureStore from 'expo-secure-store';
 // var aesjs = require('aes-js');
 
-const production = process.env.NODE_ENV === "production";
 // https://github.com/supabase/supabase-js/issues/786
 // Bug with classical AsyncStorage, so I use this one
 
@@ -28,13 +27,36 @@ class SupabaseStorage {
   }
   async setItem(key: string, value: string) {
     if (Platform.OS === "web") {
-      const cookiesParam = production ? ";domain=.datsmysong.app;secure" : "";
-      document.cookie = `${key}=${value}${cookiesParam}`;
       return localStorage.setItem(key, value);
     }
     return AsyncStorage.setItem(key, value);
   }
 }
+
+/**
+ * Earlier versions also copied the session into a cookie every page script on
+ * the domain could read. The API reads it no more: drop the copies left over.
+ */
+function forgetSessionCookies() {
+  if (Platform.OS !== "web" || typeof document === "undefined") return;
+  const names = document.cookie
+    .split(";")
+    .map((cookie) => cookie.split("=")[0].trim())
+    .filter((name) => name.startsWith("sb-"));
+  // Written without a path, each copy took the path of the page it was
+  // written on: any folder above this page.
+  const segments = window.location.pathname.split("/").filter(Boolean);
+  const paths = ["/", ...segments.map((_, i) => "/" + segments.slice(0, i + 1).join("/"))];
+  for (const name of names) {
+    for (const path of paths) {
+      const expired = `${name}=; Max-Age=0; Path=${path}`;
+      document.cookie = expired;
+      document.cookie = `${expired}; Domain=.datsmysong.app`;
+    }
+  }
+}
+
+forgetSessionCookies();
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
