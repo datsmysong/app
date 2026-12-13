@@ -8,7 +8,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 
 import { apiFetch } from "./api";
-import { getApiUrl } from "./apiUrl";
+import { apiEndpoint } from "./apiUrl";
 import { supabase } from "./supabase";
 import Alert from "../components/Alert";
 import { getSpotifyScopes } from "../constants/Api";
@@ -23,9 +23,6 @@ export const signInWithProvider = async ({
   provider: Provider;
   scopes?: string;
 }) => {
-  // verify if dev or prod
-  const baseUrl = getApiUrl();
-
   // Get from auth manager the url to redirect the user to Spotify
   // and a cookie to verify the user later
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -33,7 +30,7 @@ export const signInWithProvider = async ({
     options: {
       skipBrowserRedirect: true,
       redirectTo: encodeURI(
-        baseUrl + "/auth/callback?redirect_url=" + redirectUrl
+        apiEndpoint("/auth/callback?redirect_url=" + redirectUrl)
       ),
       scopes,
     },
@@ -59,8 +56,7 @@ export const signInWithProvider = async ({
   );
 
   const urlBackendRedirection =
-    baseUrl +
-    "/auth/redirection?redirect_url=" +
+    apiEndpoint("/auth/redirection?redirect_url=") +
     encodeURIComponent(data.url) +
     "#code_verifier=" +
     urlEncodedCodeVerifier;

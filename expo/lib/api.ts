@@ -1,4 +1,4 @@
-import { getApiUrl } from "./apiUrl";
+import { apiEndpoint } from "./apiUrl";
 import { supabase } from "./supabase";
 
 /**
@@ -14,7 +14,7 @@ export async function apiFetch(path: string, init: RequestInit = {}) {
   if (init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  return fetch(getApiUrl().replace(/\/$/, "") + path, { ...init, headers });
+  return fetch(apiEndpoint(path), { ...init, headers });
 }
 
 /** The message the backend sent with an error response. */
