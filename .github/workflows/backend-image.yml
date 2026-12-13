@@ -91,3 +91,15 @@ jobs:
           --use-signing-config=false
           --tlog-upload=false
           "${IMAGE}@${DIGEST}"
+
+      # Public: anyone may verify the images with it.
+      - name: Show the public key
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          {
+            echo '```'
+            cosign public-key --key env://COSIGN_PRIVATE_KEY
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
