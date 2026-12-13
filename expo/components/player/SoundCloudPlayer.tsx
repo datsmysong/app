@@ -3,6 +3,7 @@ import { Response } from "commons/socket.io-types";
 import { randomUUID } from "expo-crypto";
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -63,21 +64,24 @@ const SoundCloudPlayer = forwardRef<LocalPlayerRemote>((_props, ref) => {
     }
   };
 
-  const handleBridgeMessage = (data: unknown) => {
-    if (typeof data !== "string") return;
-    let message: { channel?: unknown; command?: unknown; data?: unknown };
-    try {
-      message = JSON.parse(data);
-    } catch {
-      return;
-    }
-    if (message.channel !== channel) return;
+  const handleBridgeMessage = useCallback(
+    (data: unknown) => {
+      if (typeof data !== "string") return;
+      let message: { channel?: unknown; command?: unknown; data?: unknown };
+      try {
+        message = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (message.channel !== channel) return;
 
-    if (message.command === "currentMusic") {
-      resolvePlaybackStateRef.current?.(message.data as PlaybackState);
-      resolvePlaybackStateRef.current = undefined;
-    }
-  };
+      if (message.command === "currentMusic") {
+        resolvePlaybackStateRef.current?.(message.data as PlaybackState);
+        resolvePlaybackStateRef.current = undefined;
+      }
+    },
+    [channel]
+  );
 
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -91,7 +95,7 @@ const SoundCloudPlayer = forwardRef<LocalPlayerRemote>((_props, ref) => {
 
     window.addEventListener("message", handleWindowMessage);
     return () => window.removeEventListener("message", handleWindowMessage);
-  });
+  }, [handleBridgeMessage]);
 
   useImperativeHandle(ref, () => ({
     playTrack,
