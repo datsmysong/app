@@ -1,7 +1,9 @@
 name: Backend Image
 
-# Builds the backend image that api.datsmysong.app runs, pushes it to GHCR and signs it with the
-# repository's cosign key. The server is updated to a new image by hand.
+# Builds the backend image that api.datsmysong.app runs and pushes it to GHCR, then releases it: signs it with the
+# repository's cosign key and asks MAXOUXAX/infrastructure to deploy it. Infrastructure verifies the signature and
+# opens the pull request that pins the image on the server, which merges on its own when only the pin changes.
+# Its release-image action is shared only with the owner's private repositories, so the release job does its work.
 on:
   push:
     branches:
@@ -16,32 +18,35 @@ on:
 
 permissions: {}
 
+# Releases go out one at a time and in order: infrastructure refuses one older than what runs.
 concurrency:
   group: backend-image
   cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/datsmysong/backend
+  # A version that only goes up. A re-run keeps its run number, so it releases the same version again, which
+  # infrastructure accepts. Renaming this file restarts the count: raise the minor then.
+  VERSION: 0.0.${{ github.run_number }}
 
 jobs:
   publish:
-    name: Build, push and sign
+    name: Build and push
     # The server is linux/arm64. Public repositories get the GitHub-hosted arm64 runners for free.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
-    # The cosign key lives in the release environment, which only main and release/* can use, so a
-    # run dispatched from another ref stops here. Signing is not a deployment: the job records none.
-    environment:
-      name: release
-      deployment: false
     permissions:
       contents: read # build from the repository's Git context
       packages: write # push the image to GHCR
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Only main pushes: a run dispatched from another branch only checks that the image builds.
       - name: Log in to GHCR
+        if: github.ref == 'refs/heads/main'
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
@@ -55,6 +60,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=sha,format=long
+            type=raw,value=${{ env.VERSION }}
             type=raw,value=latest,enable={{is_default_branch}}
 
       # No context: the action builds from the Git context of this commit, so the image holds
@@ -65,7 +71,7 @@ jobs:
         with:
           platforms: linux/arm64
           pull: true
-          push: true
+          push: ${{ github.ref == 'refs/heads/main' }}
           provenance: false
           sbom: false
           tags: ${{ steps.meta.outputs.tags }}
@@ -74,32 +80,129 @@ jobs:
           # The build record would be a downloadable artifact of this public repository.
           DOCKER_BUILD_RECORD_UPLOAD: false
 
+  release:
+    name: Sign and deploy
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Up to 15 minutes queued behind another deploy, then up to 40 for the deploy itself.
+    timeout-minutes: 65
+    # The cosign key and the deploy App's key live in the release environment, which only main can use, so a run
+    # dispatched from another ref stops here. Signing is not a deployment: the job records none.
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      packages: write # push the signature next to the image
+    env:
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
         with:
           cosign-release: v3.1.4
 
-      # Signs the pushed digest with the repository key. Nothing goes to the public transparency log.
-      - name: Sign the image
+      - name: Log in to GHCR
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Infrastructure reads the release back from these seven annotations, exactly these, and checks each one
+      # against its own records. cosign splits them on commas: no value may hold a comma, a quote or a space.
+      # Nothing goes to the public transparency log.
+      - name: Sign the release
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-          DIGEST: ${{ steps.build.outputs.digest }}
         run: >-
           cosign sign --yes
           --key env://COSIGN_PRIVATE_KEY
           --use-signing-config=false
           --tlog-upload=false
+          -a project=datsmysong
+          -a "repository=${GITHUB_REPOSITORY}"
+          -a "version=${VERSION}"
+          -a "commit=${GITHUB_SHA}"
+          -a "branch=${GITHUB_REF_NAME}"
+          -a channel=production
+          -a "run=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           "${IMAGE}@${DIGEST}"
 
-      # Public: anyone may verify the images with it.
-      - name: Show the public key
+      # The deploy App can only start infrastructure's workflows. Its token lasts an hour.
+      - name: Get a deploy token
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: MAXOUXAX
+          repositories: infrastructure
+          permission-actions: write
+
+      # Fails unless the Deploy run succeeds, so a release never stays green while its deploy failed. It reads the
+      # run through the Actions API alone: the token cannot read checks, which `gh run watch` needs.
+      - name: Deploy through infrastructure
         env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: MAXOUXAX/infrastructure
         run: |
-          {
-            echo '```'
-            cosign public-key --key env://COSIGN_PRIVATE_KEY
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          run_id=$(gh api --method POST "repos/$REPO/actions/workflows/deploy.yml/dispatches" \
+            -f ref=main -f 'inputs[project]=datsmysong' -f "inputs[version]=$VERSION" \
+            -f "inputs[images]=$IMAGE@$DIGEST" -F return_run_details=true --jq '.workflow_run_id // empty')
+          if [ -z "$run_id" ]; then
+            echo "::error title=Deploy failed::GitHub started Deploy but did not say which run: https://github.com/$REPO/actions/workflows/deploy.yml"
+            exit 1
+          fi
+          run_url="https://github.com/$REPO/actions/runs/$run_id"
+          echo "Deploy datsmysong $VERSION: $run_url"
+
+          # The new run can answer 404 for a few seconds. Deploy runs one release of a project at a time, so it may
+          # first wait behind another one: that wait has its own limit.
+          for delay in 2 5 10 20; do
+            sleep "$delay"
+            status=$(gh api "repos/$REPO/actions/runs/$run_id" --jq .status 2> /dev/null) && break
+          done
+          queue_deadline=$((SECONDS + 15 * 60))
+          run_deadline=
+          until [ "$status" = completed ]; do
+            if [ "$status" = in_progress ] && [ -z "$run_deadline" ]; then run_deadline=$((SECONDS + 40 * 60)); fi
+            if [ -z "$run_deadline" ] && [ "$SECONDS" -gt "$queue_deadline" ]; then
+              echo "::error title=Deploy failed::Deploy has not started after 15 minutes: it waits behind another deploy of datsmysong, or for a runner. It goes on without this release: $run_url"
+              exit 1
+            fi
+            if [ -n "$run_deadline" ] && [ "$SECONDS" -gt "$run_deadline" ]; then
+              echo "::error title=Deploy failed::Deploy is still running after 40 minutes. It goes on without this release: $run_url"
+              exit 1
+            fi
+            sleep 15
+            status=$(gh api "repos/$REPO/actions/runs/$run_id" --jq .status)
+          done
+
+          conclusion=$(gh api "repos/$REPO/actions/runs/$run_id" --jq .conclusion)
+          jobs=$(gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100")
+          if [ "$conclusion" != success ]; then
+            failed=$(jq -r '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+              | "\(.name) (\(.conclusion // "not finished"))"] | join(", ")' <<< "$jobs")
+            echo "::error title=Deploy failed::Deploy ended with $conclusion: ${failed:-no job ran}. $run_url"
+            exit 1
+          fi
+
+          # The steps of Deploy's Bump job that tell what became of its pull request.
+          outcome=$(jq -r '
+            def ran($step): any(.jobs[].steps[]?; .name == $step and .conclusion == "success");
+            def named($step): any(.jobs[] | select(.name | startswith("Bump ")) | .steps[]?; .name == $step);
+            if ran("Wait for the owner") then "held"
+            elif ran("Merge on its own") then "merged"
+            elif named("Wait for the owner") and named("Merge on its own") then "unchanged"
+            else "unknown" end' <<< "$jobs")
+          case "$outcome" in
+            held) echo "::warning title=Deploy waits for the owner::Deploy opened a pull request on $REPO that waits for the owner's review: nothing is deployed until it merges. $run_url" ;;
+            merged) echo "::notice title=Deploy succeeded::Deploy merged the new pin: the server runs $VERSION within a minute. $run_url" ;;
+            unchanged) echo "::notice title=Nothing to deploy::The server already runs $VERSION. $run_url" ;;
+            *)
+              echo "::error title=Deploy failed::Deploy succeeded, but its Bump job no longer has the steps this workflow reads, so it cannot tell whether the release merged. $run_url"
+              exit 1
+              ;;
+          esac
