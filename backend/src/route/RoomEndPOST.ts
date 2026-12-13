@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "../lib/auth-utils";
 import { ConflictError, ForbiddenError } from "../lib/errors";
-import { roleInRoom } from "../lib/roomRole";
+import { roleInRoomOrNotFound } from "../lib/roomRole";
 
 export default async function RoomEndPOST(
   request: FastifyRequest<{ Params: { id: string } }>,
@@ -9,7 +9,7 @@ export default async function RoomEndPOST(
 ) {
   const { store, liveRooms, io } = request.server;
 
-  const { room, role } = await roleInRoom(
+  const { room, role } = await roleInRoomOrNotFound(
     store,
     request.params.id,
     caller(request).profileId

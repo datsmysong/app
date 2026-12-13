@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "../lib/auth-utils";
 import { ForbiddenError, NotFoundError } from "../lib/errors";
-import { roleInRoom } from "../lib/roomRole";
+import { roleInRoomOrNotFound } from "../lib/roomRole";
 import type { RoomRules } from "../lib/store";
 
 export const roomRulesSchema = {
@@ -31,7 +31,7 @@ export default async function RoomConfigurationUpdatePOST(
   reply: FastifyReply
 ) {
   const { store } = request.server;
-  const { room, role } = await roleInRoom(
+  const { room, role } = await roleInRoomOrNotFound(
     store,
     request.params.id,
     caller(request).profileId

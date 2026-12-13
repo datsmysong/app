@@ -1,7 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "../lib/auth-utils";
 import { ForbiddenError, NotFoundError } from "../lib/errors";
-import { roleInRoom } from "../lib/roomRole";
+import { roleInRoomOrNotFound } from "../lib/roomRole";
 
 /** The live queue of a room that is playing. */
 export default async function RoomIdGET(
@@ -10,7 +10,7 @@ export default async function RoomIdGET(
 ) {
   const { store, liveRooms } = request.server;
 
-  const { room, role } = await roleInRoom(
+  const { room, role } = await roleInRoomOrNotFound(
     store,
     request.params.id,
     caller(request).profileId

@@ -5,14 +5,14 @@ import { bearer, ids, testApp, tokens } from "../testing/fakes";
 const roomUrl = `/room/${ids.room}`;
 
 test("a room ends only for its host", async (t) => {
-  await t.test("a stranger is refused and the room stays active", async () => {
+  await t.test("a stranger is told no such room exists, and it stays active", async () => {
     const { app, room, calls, liveRooms } = testApp();
     const response = await app.inject({
       method: "POST",
       url: `${roomUrl}/end`,
       headers: bearer(tokens.mallory),
     });
-    assert.equal(response.statusCode, 403);
+    assert.equal(response.statusCode, 404);
     assert.equal(room.isActive, true);
     assert.deepEqual(calls.endRoom, []);
     assert.deepEqual(liveRooms.closed, []);
@@ -97,14 +97,14 @@ test("leaving a room", async (t) => {
     assert.deepEqual(calls.leaveRoom, [[ids.room, ids.bob]]);
   });
 
-  await t.test("a stranger is refused", async () => {
+  await t.test("a stranger is told no such room exists", async () => {
     const { app, calls } = testApp();
     const response = await app.inject({
       method: "POST",
       url: `${roomUrl}/leave`,
       headers: bearer(tokens.mallory),
     });
-    assert.equal(response.statusCode, 403);
+    assert.equal(response.statusCode, 404);
     assert.deepEqual(calls.leaveRoom, []);
   });
 });
@@ -215,14 +215,14 @@ test("a room's summary", async (t) => {
     assert.equal(response.statusCode, 401);
   });
 
-  await t.test("a signed-in stranger is refused", async () => {
+  await t.test("a signed-in stranger is told no such room exists", async () => {
     const { app } = testApp();
     const response = await app.inject({
       method: "GET",
       url: roomUrl,
       headers: bearer(tokens.mallory),
     });
-    assert.equal(response.statusCode, 403);
+    assert.equal(response.statusCode, 404);
   });
 
   await t.test("a banned member is refused", async () => {
@@ -297,7 +297,7 @@ test("a room's live queue is for the people in it", async () => {
   assert.equal((await app.inject({ url })).statusCode, 401);
   assert.equal(
     (await app.inject({ url, headers: bearer(tokens.mallory) })).statusCode,
-    403
+    404
   );
   assert.equal(
     (await app.inject({ url, headers: bearer(tokens.bob) })).statusCode,
@@ -328,4 +328,36 @@ test("every room route accepts its id in uppercase", async () => {
   });
   assert.equal(left.statusCode, 204);
   assert.deepEqual(calls.leaveRoom, [[ids.room, ids.bob]]);
+});
+
+test("a stranger cannot tell someone else's room from no room at all", async () => {
+  const { app } = testApp();
+  const unknownRoom = "00000000-0000-4000-8000-0000000000ff";
+  const settings = {
+    voteSkipping: true,
+    voteSkippingPercentage: 60,
+    maxMusicPerUser: 4,
+    maxMusicDuration: 300,
+  };
+  for (const [method, path, payload] of [
+    ["GET", "", undefined],
+    ["POST", "/end", undefined],
+    ["POST", "/leave", undefined],
+    ["POST", "/configuration", settings],
+  ] as const) {
+    const existing = await app.inject({
+      method,
+      url: `/room/${ids.room}${path}`,
+      headers: bearer(tokens.mallory),
+      payload,
+    });
+    const missing = await app.inject({
+      method,
+      url: `/room/${unknownRoom}${path}`,
+      headers: bearer(tokens.mallory),
+      payload,
+    });
+    assert.equal(existing.statusCode, 404, `${method} ${path}`);
+    assert.deepEqual(existing.json(), missing.json(), `${method} ${path}`);
+  }
 });

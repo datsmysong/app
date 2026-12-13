@@ -3,7 +3,7 @@ import { Participant, ProcessedRoom } from "commons/room-types";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "../lib/auth-utils";
 import { ForbiddenError, NotFoundError } from "../lib/errors";
-import { roleInRoom } from "../lib/roomRole";
+import { roleInRoomOrNotFound } from "../lib/roomRole";
 import type { RoomSummary } from "../lib/store";
 import type { FindTrack } from "../lib/tracks";
 
@@ -14,13 +14,12 @@ export default async function RoomGET(
 ) {
   const { store, findTrack } = request.server;
 
-  const { room, role } = await roleInRoom(
+  const { room, role } = await roleInRoomOrNotFound(
     store,
     request.params.id,
     caller(request).profileId
   );
-  if (role === "banned" || role === "stranger")
-    throw new ForbiddenError("You are not in this room");
+  if (role === "banned") throw new ForbiddenError("You are not in this room");
 
   const summary = await store.roomSummary(room.id);
   if (!summary?.streamingService) throw new NotFoundError("Room not found");

@@ -32,3 +32,17 @@ export async function roleInRoom(
   if (member.banned) return { room, role: "banned" };
   return { room, role: member.hasLeft ? "former-member" : "member" };
 }
+
+/**
+ * `roleInRoom` for the HTTP routes: a stranger gets the same `NotFoundError`
+ * as for a room that does not exist, so nobody can probe which ids are rooms.
+ */
+export async function roleInRoomOrNotFound(
+  store: Store,
+  roomId: string,
+  profileId: string
+): Promise<{ room: StoredRoom; role: Exclude<RoomRole, "stranger"> }> {
+  const { room, role } = await roleInRoom(store, roomId, profileId);
+  if (role === "stranger") throw new NotFoundError("Room not found");
+  return { room, role };
+}
