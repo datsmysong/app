@@ -15,11 +15,11 @@ export interface Store {
   ): Promise<{ hasLeft: boolean; banned: boolean } | null>;
   createRoom(room: NewRoom): Promise<CreateRoomResult>;
   leaveRoom(roomId: string, profileId: string): Promise<void>;
-  /** Closes the room, freeing its code, and saves the played tracks. */
-  endRoom(
-    roomId: string,
-    playedTracks: PlayedTrack[]
-  ): Promise<"ended" | "already-ended">;
+  /**
+   * Closes the room, freeing its code, then saves the played tracks. A room
+   * that is closed stays closed, even when its history cannot be saved.
+   */
+  endRoom(roomId: string, playedTracks: PlayedTrack[]): Promise<EndRoomResult>;
   updateRoomConfiguration(
     configurationId: string,
     configuration: RoomRules
@@ -56,6 +56,11 @@ export type NewRoom = RoomRules & {
 export type CreateRoomResult =
   | { outcome: "created"; roomId: string }
   | { outcome: "code-taken" };
+
+export type EndRoomResult =
+  | { outcome: "ended" }
+  | { outcome: "ended-without-history"; error: Error }
+  | { outcome: "already-ended" };
 
 /** A track as the room history stores it: by URL, with who added it. */
 export type PlayedTrack = { url: string; addedBy: string };

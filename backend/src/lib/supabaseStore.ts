@@ -4,7 +4,7 @@ import type {
   SupabaseClient,
 } from "@supabase/supabase-js";
 import type { Database } from "commons/database-types";
-import type { Store } from "./store";
+import type { PlayedTrack, Store } from "./store";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -26,8 +26,41 @@ function one<T>(embedded: T | T[] | null): T | null {
   return Array.isArray(embedded) ? (embedded[0] ?? null) : embedded;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Reads and writes with the service role, so every route must check access first. */
 export function supabaseStore(db: SupabaseClient<Database>): Store {
+  /**
+   * Live rooms record who added each track as the client said it. A track
+   * added by an id that is no profile is kept, by nobody, so that one bad id
+   * cannot keep the whole history from being saved.
+   */
+  async function saveHistory(roomId: string, playedTracks: PlayedTrack[]) {
+    const claimedIds = [
+      ...new Set(playedTracks.map((track) => track.addedBy)),
+    ].filter((id) => UUID.test(id));
+    const profiles =
+      claimedIds.length === 0
+        ? []
+        : orThrow(
+            "Reading who added the played tracks",
+            await db.from("profile").select("id").in("id", claimedIds)
+          );
+    const profileIds = new Set(profiles.map((profile) => profile.id));
+
+    orThrow(
+      "Saving the room history",
+      await db.from("room_history").insert(
+        playedTracks.map((track, index) => ({
+          room_id: roomId,
+          music_id: track.url,
+          profile_id: profileIds.has(track.addedBy) ? track.addedBy : null,
+          position: index + 1,
+        }))
+      )
+    );
+  }
+
   return {
     async profileIdForAccount(accountId) {
       const row = orThrow(
@@ -134,11 +167,6 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
     },
 
     async endRoom(roomId, playedTracks) {
-      const { code } = orThrow(
-        "Reading the room code",
-        await db.from("rooms").select("code").eq("id", roomId).single()
-      );
-
       // Claiming the room first makes a concurrent end, or a retry, a no-op.
       const claimed = orThrow(
         "Ending the room",
@@ -153,26 +181,18 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
           .eq("is_active", true)
           .select("id")
       );
-      if (claimed.length === 0) return "already-ended";
+      if (claimed.length === 0) return { outcome: "already-ended" };
 
-      if (playedTracks.length === 0) return "ended";
-      const history = await db.from("room_history").insert(
-        playedTracks.map((track, index) => ({
-          room_id: roomId,
-          music_id: track.url,
-          profile_id: track.addedBy,
-          position: index + 1,
-        }))
-      );
-      if (history.error) {
-        // Reopen the room so the host can end it again without losing its history.
-        await db
-          .from("rooms")
-          .update({ code, is_active: true, ended_at: null })
-          .eq("id", roomId);
-        throw new StorageError("Saving the room history", history.error);
+      if (playedTracks.length === 0) return { outcome: "ended" };
+      try {
+        await saveHistory(roomId, playedTracks);
+        return { outcome: "ended" };
+      } catch (error) {
+        return {
+          outcome: "ended-without-history",
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
       }
-      return "ended";
     },
 
     async updateRoomConfiguration(configurationId, rules) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bearer, ids, testApp, tokens } from "../testing/fakes";
+import { bearer, fakeStore, ids, testApp, tokens } from "../testing/fakes";
 
 const roomUrl = `/room/${ids.room}`;
 
@@ -52,6 +52,29 @@ test("a room ends only for its host", async (t) => {
     assert.equal(room.isActive, false);
     assert.equal(calls.endRoom[0][0], ids.room);
     assert.deepEqual(liveRooms.historyRead, [ids.room]);
+    assert.deepEqual(liveRooms.closed, [ids.room]);
+  });
+
+  await t.test("a history that cannot be saved does not keep the room playing", async () => {
+    const { store, room } = fakeStore();
+    const { app, liveRooms } = testApp({
+      store: {
+        ...store,
+        async endRoom() {
+          room.isActive = false;
+          return {
+            outcome: "ended-without-history",
+            error: new Error("Saving the room history failed"),
+          };
+        },
+      },
+    });
+    const response = await app.inject({
+      method: "POST",
+      url: `${roomUrl}/end`,
+      headers: bearer(tokens.alice),
+    });
+    assert.equal(response.statusCode, 204);
     assert.deepEqual(liveRooms.closed, [ids.room]);
   });
 

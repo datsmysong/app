@@ -5,7 +5,7 @@ import type { Database } from "commons/database-types";
 import { supabaseStore } from "./supabaseStore";
 
 type Reply = { status: number; body?: unknown };
-type Handler = (method: string, table: string, url: URL) => Reply;
+type Handler = (method: string, table: string, url: URL, body: unknown) => Reply;
 
 /** A store over a fake PostgREST: `answer` decides each reply, `requests` records them. */
 function storeAnswering(answer: Handler) {
@@ -15,7 +15,8 @@ function storeAnswering(answer: Handler) {
     const method = init?.method ?? "GET";
     const table = url.pathname.replace("/rest/v1/", "");
     requests.push(`${method} ${table}`);
-    const reply = answer(method, table, url);
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const reply = answer(method, table, url, body);
     return new Response(
       reply.body === undefined ? null : JSON.stringify(reply.body),
       { status: reply.status, headers: { "content-type": "application/json" } }
@@ -85,48 +86,76 @@ test("a room whose host cannot join is undone", async () => {
   assert.deepEqual(requests.slice(-2), ["DELETE rooms", "DELETE room_configurations"]);
 });
 
-const track = { url: "https://open.spotify.com/track/a", addedBy: "member" };
+const member = "00000000-0000-4000-8000-000000000b0b";
+const track = { url: "https://open.spotify.com/track/a", addedBy: member };
+
+const claimingRoom = (method: string, url: URL) =>
+  method === "PATCH" && url.searchParams.get("is_active") === "eq.true";
 
 test("ending a room claims it before saving its history", async (t) => {
   await t.test("an active room ends once", async () => {
     const { store, requests } = storeAnswering((method, table, url) => {
-      if (method === "GET") return { status: 200, body: { code: "SOIREE" } };
-      if (method === "PATCH") {
-        assert.equal(url.searchParams.get("is_active"), "eq.true");
-        return { status: 200, body: [{ id: "room" }] };
-      }
+      if (claimingRoom(method, url)) return { status: 200, body: [{ id: "room" }] };
+      if (table === "profile") return { status: 200, body: [{ id: member }] };
       return { status: 201 };
     });
 
-    assert.equal(await store.endRoom("room", [track]), "ended");
-    assert.deepEqual(requests, ["GET rooms", "PATCH rooms", "POST room_history"]);
+    assert.deepEqual(await store.endRoom("room", [track]), { outcome: "ended" });
+    assert.deepEqual(requests, ["PATCH rooms", "GET profile", "POST room_history"]);
   });
 
   await t.test("a room already ended writes no history again", async () => {
-    const { store, requests } = storeAnswering((method) =>
-      method === "GET"
-        ? { status: 200, body: { code: null } }
-        : { status: 200, body: [] }
-    );
+    const { store, requests } = storeAnswering(() => ({ status: 200, body: [] }));
 
-    assert.equal(await store.endRoom("room", [track]), "already-ended");
-    assert.deepEqual(requests, ["GET rooms", "PATCH rooms"]);
+    assert.deepEqual(await store.endRoom("room", [track]), {
+      outcome: "already-ended",
+    });
+    assert.deepEqual(requests, ["PATCH rooms"]);
   });
 
-  await t.test("a history that fails to save reopens the room", async () => {
-    const reopened: string[] = [];
-    const { store } = storeAnswering((method, table, url) => {
-      if (method === "GET") return { status: 200, body: { code: "SOIREE" } };
-      if (method === "PATCH" && url.searchParams.has("is_active"))
-        return { status: 200, body: [{ id: "room" }] };
-      if (method === "PATCH") {
-        reopened.push(url.searchParams.get("id") ?? "");
-        return { status: 204 };
+  await t.test("a track added by an id that is no profile is kept, by nobody", async () => {
+    const history: unknown[] = [];
+    const { store } = storeAnswering((method, table, url, body) => {
+      if (claimingRoom(method, url)) return { status: 200, body: [{ id: "room" }] };
+      if (table === "profile") {
+        assert.equal(
+          url.searchParams.get("id"),
+          `in.(${member},00000000-0000-4000-8000-00000000dead)`
+        );
+        return { status: 200, body: [{ id: member }] };
       }
-      return failure("XX000");
+      history.push(...(body as unknown[]));
+      return { status: 201 };
     });
 
-    await assert.rejects(store.endRoom("room", [track]), /Saving the room history/);
-    assert.deepEqual(reopened, ["eq.room"]);
+    const ending = await store.endRoom("room", [
+      track,
+      { url: "https://open.spotify.com/track/b", addedBy: "made-up" },
+      {
+        url: "https://open.spotify.com/track/c",
+        addedBy: "00000000-0000-4000-8000-00000000dead",
+      },
+    ]);
+    assert.deepEqual(ending, { outcome: "ended" });
+    assert.deepEqual(
+      history.map((row) => (row as { profile_id: string | null }).profile_id),
+      [member, null, null]
+    );
+  });
+
+  await t.test("a history that fails to save leaves the room ended", async () => {
+    const { store, requests } = storeAnswering((method, table, url) => {
+      if (claimingRoom(method, url)) return { status: 200, body: [{ id: "room" }] };
+      if (table === "profile") return { status: 200, body: [{ id: member }] };
+      return failure("23503");
+    });
+
+    const ending = await store.endRoom("room", [track]);
+    assert.equal(ending.outcome, "ended-without-history");
+    assert.match(
+      ending.outcome === "ended-without-history" ? ending.error.message : "",
+      /Saving the room history/
+    );
+    assert.deepEqual(requests, ["PATCH rooms", "GET profile", "POST room_history"]);
   });
 });
