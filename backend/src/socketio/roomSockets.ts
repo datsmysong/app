@@ -24,6 +24,7 @@ import {
   tokenBucket,
 } from "../lib/security";
 import type { Store } from "../lib/store";
+import { LOCAL_PLAYER_ANSWERS } from "../musicplatform/remotes/SoundCloudRemote";
 import {
   isFunction,
   isLink,
@@ -199,10 +200,15 @@ async function admit(
   }
 }
 
+/** An answer the server is waiting for from the host's player. */
+function isAwaitedAnswer(socket: TypedSocket, event: string) {
+  return LOCAL_PLAYER_ANSWERS.has(event) && socket.listenerCount(event as never) > 0;
+}
+
 async function joinRoom(socket: TypedSocket, deps: RoomSocketDependencies) {
   const budget = tokenBucket(socketEventBudget);
-  socket.use((_event, next) => {
-    if (budget.take()) return next();
+  socket.use(([event], next) => {
+    if (isAwaitedAnswer(socket, event) || budget.take()) return next();
     deps.log.warn(
       { roomId: roomIdOf(socket) },
       "A socket sent too many events and was disconnected"

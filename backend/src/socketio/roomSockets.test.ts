@@ -14,6 +14,7 @@ import {
   trackUrl,
 } from "../testing/sockets";
 import { roomJoinLimit, socketEventBudget, socketHandshakeLimit } from "../lib/security";
+import { MAX_PENDING_REQUESTS } from "../musicplatform/remotes/SoundCloudRemote";
 
 // Every handler failure must be caught by the server, never left unhandled.
 const unhandled: unknown[] = [];
@@ -544,3 +545,86 @@ test("a visitor's handshakes are limited", async (t) => {
   }
   assert.equal(await handshake(), 403);
 });
+
+/** Answers every playback state request of the host's player, as the app does. */
+function answerPlaybackState(host: ClientSocket) {
+  const answers = { count: 0 };
+  host.on("player:playbackStateRequest", () => {
+    answers.count += 1;
+    host.emit("player:playbackStateRequest", {
+      error: null,
+      data: {
+        url: trackUrl("playing"),
+        duration: 180000,
+        currentTime: 1000,
+        isPlaying: true,
+      },
+    } as never);
+  });
+  return answers;
+}
+
+test("the host's player answers every request the room sends, at no cost to the host", async (t) => {
+  const server = await liveRoomServer({ player: "host-app" });
+  t.after(server.close);
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const answers = answerPlaybackState(host);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+
+  // Members adding and removing tracks make the room ask the player what plays.
+  const requests = socketEventBudget.burst * 3;
+  for (let index = 0; index < requests; index += 1) {
+    assert.deepEqual(await room.add(trackUrl("again"), ids.bob), { added: true });
+    room.remove(room.getQueue()[0], { profileId: ids.bob, role: "member" });
+  }
+  assert.equal(answers.count, requests);
+  assert.ok(host.connected);
+});
+
+test("answers the room did not ask for still cost the host", async (t) => {
+  const server = await liveRoomServer({ player: "host-app" });
+  t.after(server.close);
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+
+  const disconnected = nextEvent(host, "disconnect");
+  for (let index = 0; index < socketEventBudget.burst + 10; index += 1) {
+    host.emit("player:pauseRequest", { error: null } as never);
+  }
+  assert.equal(await disconnected, "io server disconnect");
+});
+
+test("requests waiting for the host's player are bounded, and leak no listener", async (t) => {
+  const server = await liveRoomServer({ player: "host-app" });
+  t.after(server.close);
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const warnings: Error[] = [];
+  const recordWarning = (warning: Error) => warnings.push(warning);
+  process.on("warning", recordWarning);
+  t.after(() => process.off("warning", recordWarning));
+  const remote = server.liveRooms.getRoom(ids.room)?.getRemote();
+  assert.ok(remote);
+
+  // The host's player never answers.
+  const reads = Promise.all([1, 2, 3].map(() => remote.getPlaybackState()));
+  const commands = Array.from({ length: MAX_PENDING_REQUESTS + 3 }, () =>
+    remote.setVolume(50)
+  );
+  const busy = (await Promise.all(commands.slice(MAX_PENDING_REQUESTS - 1))).map(
+    (response) => response.error
+  );
+  assert.deepEqual(busy, Array(4).fill("The host's player is busy"));
+  host.disconnect();
+  // The reads waited together, for one request.
+  assert.deepEqual(
+    (await reads).map((response) => response.error),
+    Array(3).fill("The host's player disconnected")
+  );
+  await Promise.all(commands);
+  await wait(10);
+  assert.deepEqual(warnings, []);
+});
+

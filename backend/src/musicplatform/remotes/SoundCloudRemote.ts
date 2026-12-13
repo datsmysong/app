@@ -11,10 +11,40 @@ import { Remote } from "./Remote";
 /** How long the host's player has to answer before the request fails. */
 export const LOCAL_PLAYER_TIMEOUT_MS = 5000;
 
+/**
+ * Requests waiting for the host's player at once. Each one listens for the
+ * socket's `disconnect`: with the two listeners the room adds when the socket
+ * joins, this stays under Node's warning threshold of 10 for one event.
+ */
+export const MAX_PENDING_REQUESTS = 7;
+
+/**
+ * What the host's player answers: the same event name as the request. An
+ * answer the server is waiting for is not charged to the host's event budget,
+ * since the room, not the host, decided to ask.
+ */
+export const LOCAL_PLAYER_ANSWERS: ReadonlySet<string> = new Set(
+  Object.keys({
+    "player:playbackStateRequest": true,
+    "player:getQueueRequest": true,
+    "player:playTrackRequest": true,
+    "player:setVolumeRequest": true,
+    "player:seekToRequest": true,
+    "player:playRequest": true,
+    "player:pauseRequest": true,
+    "player:previousRequest": true,
+    "player:skipRequest": true,
+  } satisfies Record<keyof LocalPlayerServerToClientEvents, true>)
+);
+
 /** Drives the player running in the host's app, through the host's socket. */
 export default class SoundCloudRemote extends Remote {
   room: Room;
   musicPlatform: MusicPlatform;
+  private pending = 0;
+  /** A read already waiting: one answer serves every caller. */
+  private pendingPlaybackState: Promise<Response<PlayingJSONTrack | null>> | null =
+    null;
 
   protected constructor(room: Room, musicPlatform: MusicPlatform) {
     super();
@@ -43,9 +73,14 @@ export default class SoundCloudRemote extends Remote {
     if (!hostSocket) {
       return { data: null, error: "The host's player is not connected" };
     }
+    if (this.pending >= MAX_PENDING_REQUESTS) {
+      return { data: null, error: "The host's player is busy" };
+    }
 
+    this.pending += 1;
     return new Promise((resolve) => {
       const finish = (response: Response<T>) => {
+        this.pending -= 1;
         clearTimeout(timer);
         hostSocket.off(event, onAnswer as never);
         hostSocket.off("disconnect", onDisconnect);
@@ -65,11 +100,14 @@ export default class SoundCloudRemote extends Remote {
     });
   }
 
-  async getPlaybackState(): Promise<Response<PlayingJSONTrack | null>> {
-    return this.emitAndListen(
+  getPlaybackState(): Promise<Response<PlayingJSONTrack | null>> {
+    this.pendingPlaybackState ??= this.emitAndListen(
       "player:playbackStateRequest",
       (answer) => playbackStateAnswer(answer)
-    );
+    ).finally(() => {
+      this.pendingPlaybackState = null;
+    });
+    return this.pendingPlaybackState;
   }
 
   async playTrack(trackId: string): Promise<Response<void>> {
