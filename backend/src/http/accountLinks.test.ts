@@ -120,7 +120,7 @@ test("a web link keeps its state in a short-lived, signed, host-only, script-pro
   assert.equal(url?.searchParams.get("code_challenge_method"), "S256");
   assert.equal(
     url?.searchParams.get("scope"),
-    "user-read-playback-state user-modify-playback-state user-read-currently-playing"
+    "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public user-library-read user-library-modify"
   );
   assert.ok(state.length >= 43);
   assert.ok(cookie);
