@@ -41,7 +41,10 @@ export type RoomStorageDependencies = {
 /** The rooms playing in this process, and the timer that follows their players. */
 export default class RoomStorage implements LiveRooms {
   private readonly rooms = new Map<string, Room>();
-  /** Rooms being opened, so that members connecting together share one. */
+  /**
+   * Rooms being opened, so that members connecting together share one. A
+   * room closed meanwhile leaves this map, and its opening is discarded.
+   */
   private readonly opening = new Map<string, Promise<Response<Room>>>();
   /** Rooms whose player is being asked for its state. */
   private readonly polling = new Set<string>();
@@ -70,11 +73,22 @@ export default class RoomStorage implements LiveRooms {
     const live = this.rooms.get(roomId);
     if (live) return Promise.resolve({ data: live, error: null });
 
-    let opening = this.opening.get(roomId);
-    if (!opening) {
-      opening = this.load(roomId).finally(() => this.opening.delete(roomId));
-      this.opening.set(roomId, opening);
-    }
+    const pending = this.opening.get(roomId);
+    if (pending) return pending;
+
+    const opening: Promise<Response<Room>> = this.load(roomId)
+      .then((opened): Response<Room> => {
+        if (this.opening.get(roomId) === opening) {
+          if (opened.data) this.rooms.set(roomId, opened.data);
+          return opened;
+        }
+        opened.data?.end();
+        return { data: null, error: "Room not found" };
+      })
+      .finally(() => {
+        if (this.opening.get(roomId) === opening) this.opening.delete(roomId);
+      });
+    this.opening.set(roomId, opening);
     return opening;
   }
 
@@ -85,9 +99,7 @@ export default class RoomStorage implements LiveRooms {
     if (!platform)
       return { data: null, error: "This room's streaming service is not supported" };
 
-    const opened = await Room.open(roomId, platform, this.deps.catalog);
-    if (opened.data) this.rooms.set(roomId, opened.data);
-    return opened;
+    return Room.open(roomId, platform, this.deps.catalog);
   }
 
   getRoom(roomId: string): Room | null {
@@ -108,6 +120,7 @@ export default class RoomStorage implements LiveRooms {
   close(roomId: string) {
     this.rooms.get(roomId)?.end();
     this.rooms.delete(roomId);
+    this.opening.delete(roomId);
     clearTimeout(this.endingSoon.get(roomId));
     this.endingSoon.delete(roomId);
   }
