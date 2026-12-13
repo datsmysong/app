@@ -42,19 +42,14 @@ export default function CreateRoom() {
   const [maxMusicPerUser, setMaxMusicPerUser] = useState("3");
   const [maxMusicDuration, setMaxMusicDuration] = useState("300");
   const [canVote, setCanVote] = useState(true);
-  const [isFormValid, setIsFormValid] = useState(false);
   const [selectedService, setSelectedService] =
     useState<StreamingService["service_id"]>();
   const [error, setError] = useState<boolean>();
   const [errorMessage, setErrorMessage] = useState<string>();
 
-  useEffect(() => {
-    if (roomName.trim() && roomCode.trim() && selectedService) {
-      setIsFormValid(true);
-    } else {
-      setIsFormValid(false);
-    }
-  }, [roomName, roomCode, selectedService]);
+  const isFormValid = Boolean(
+    roomName.trim() && roomCode.trim() && selectedService
+  );
 
   useEffect(() => {
     if (error) {
