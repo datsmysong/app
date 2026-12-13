@@ -1,6 +1,5 @@
 import * as Linking from "expo-linking";
 import {
-  Redirect,
   Stack,
   useGlobalSearchParams,
   useRootNavigation,
@@ -29,8 +28,12 @@ export default function TabLayout() {
   const [stashed] = useState(stashedReturnPath);
   const destination = appPath(returnTo) ?? stashed ?? "/(tabs)/";
 
+  // Once, as the person is signed in: the screen they go to has no
+  // `returnTo`, and this layout renders again on the way there.
   useEffect(() => {
-    if (user) stashReturnPath(null);
+    if (!user) return;
+    stashReturnPath(null);
+    router.replace(destination);
   }, [user]);
 
   useEffect(() => {
@@ -62,9 +65,7 @@ export default function TabLayout() {
     })();
   }, [url]);
 
-  if (user === undefined) return <ApplicationLoadingScreen />;
-
-  if (user) return <Redirect href={destination} />;
+  if (user !== null) return <ApplicationLoadingScreen />;
 
   return (
     <Stack>
