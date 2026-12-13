@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import React from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   PressableStateCallbackType,
   StyleProp,
@@ -10,8 +11,8 @@ import {
   ViewStyle,
 } from "react-native";
 
-import { Text } from "./Tamed";
-import Colors from "../constants/Colors";
+import Colors from "../../constants/Colors";
+import { Text } from "../Themed";
 
 const BUTTON_COLORS = ["primary", "success", "danger"] as const;
 
@@ -43,6 +44,11 @@ export type ButtonProps = {
 const ICON_SIZE_SMALL = 20;
 const ICON_SIZE_NORMAL = 30;
 const ICON_COLOR_FILLED: string = "white";
+const ICON_LABEL_GAP = 8;
+
+// On the web, a label that wraps fills the whole row, which pushes a side
+// icon to the button's edge. Inside the text, the icon follows the first word.
+const INLINE_LABEL_ICONS = Platform.OS === "web";
 
 const Button: React.FC<ButtonProps> = ({
   children,
@@ -96,13 +102,20 @@ const Button: React.FC<ButtonProps> = ({
       !icon &&
       (isSmall ? styles.smallPadding : styles.normalPadding),
     isFilled
-      ? { backgroundColor: buttonColor }
-      : { ...styles.outline, borderColor: buttonColor },
+      ? {
+          ...styles.border,
+          backgroundColor: buttonColor,
+          borderColor: buttonColor,
+        }
+      : { ...styles.border, borderColor: buttonColor },
     disabled && styles.disabled,
     block && styles.block,
   ];
 
-  const pressableStyle = (state: PressableStateCallbackType) => [
+  // react-native-web adds `hovered`, which React Native's types do not declare.
+  const pressableStyle = (
+    state: PressableStateCallbackType & { hovered?: boolean }
+  ) => [
     buttonStyles,
     state.hovered && styles.hovered,
     state.pressed && styles.pressed,
@@ -116,7 +129,7 @@ const Button: React.FC<ButtonProps> = ({
       onPress={handlePress}
       onLongPress={onLongPress}
       disabled={disabled || loading}
-      accessibilityLabel={children as string}
+      aria-label={children as string}
     >
       {loading && (
         <View
@@ -140,7 +153,7 @@ const Button: React.FC<ButtonProps> = ({
           maxWidth: "100%",
         }}
       >
-        {prependIcon}
+        {!INLINE_LABEL_ICONS && prependIcon}
         {icon}
         {!icon && (
           <Text
@@ -149,12 +162,24 @@ const Button: React.FC<ButtonProps> = ({
               fontSize: isSmall ? 16 : 24,
               color: iconColor,
               fontFamily: isSmall ? "Outfit-Regular" : "Outfit-Bold",
+              // One line as tall as the icon centers the icon on the text.
+              lineHeight: INLINE_LABEL_ICONS ? iconSize : undefined,
             }}
           >
+            {INLINE_LABEL_ICONS && prependIcon && (
+              <Text style={[styles.inlineIcon, styles.inlineIconBefore]}>
+                {prependIcon}
+              </Text>
+            )}
             {children}
+            {INLINE_LABEL_ICONS && appendIcon && (
+              <Text style={[styles.inlineIcon, styles.inlineIconAfter]}>
+                {appendIcon}
+              </Text>
+            )}
           </Text>
         )}
-        {appendIcon}
+        {!INLINE_LABEL_ICONS && appendIcon}
       </View>
     </Pressable>
   );
@@ -169,7 +194,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "flex-start",
-    gap: 8,
+    gap: ICON_LABEL_GAP,
     borderCurve: "continuous",
   },
   iconSmall: {
@@ -216,8 +241,21 @@ const styles = StyleSheet.create({
     paddingRight: 16,
     paddingVertical: 15,
   },
-  outline: {
+  // Filled buttons get a border too, so both types share one height.
+  border: {
     borderWidth: 2,
+  },
+  // The icon sits on the text baseline; a zero line height keeps its
+  // descender space from making the line taller than the icon.
+  inlineIcon: {
+    verticalAlign: "top",
+    lineHeight: 0,
+  },
+  inlineIconBefore: {
+    marginRight: ICON_LABEL_GAP,
+  },
+  inlineIconAfter: {
+    marginLeft: ICON_LABEL_GAP,
   },
   disabled: {
     opacity: 0.5,

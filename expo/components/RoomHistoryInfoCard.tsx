@@ -1,8 +1,9 @@
-import { MaterialIcons } from "@expo/vector-icons";
 import { Link } from "expo-router";
+import { CaretRight } from "phosphor-react-native";
 import { StyleSheet } from "react-native";
 
 import { Text, View } from "./Themed";
+import Colors from "../constants/Colors";
 
 interface RoomHistoryInfoCardProps {
   createdAt: string;
@@ -31,7 +32,7 @@ export default function RoomHistoryInfoCard({
             par {hostUsername} le {formattedDate}
           </Text>
         </View>
-        <MaterialIcons name="keyboard-arrow-right" size={32} color="black" />
+        <CaretRight size={32} color="black" />
       </View>
     </Link>
   );
@@ -48,6 +49,7 @@ const styles = StyleSheet.create({
 
   infos: {
     flexDirection: "column",
+    flexShrink: 1,
     gap: 4,
   },
 
@@ -59,6 +61,6 @@ const styles = StyleSheet.create({
   roomInfo: {
     fontFamily: "Outfit-Regular",
     fontSize: 14,
-    color: "#C3C3C3",
+    color: Colors.light.secondaryText,
   },
 });

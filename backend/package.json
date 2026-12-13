@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development nodemon --watch src src/server.ts",
     "build": "tsc -p tsconfig.json && npm run sentry:sourcemaps",
+    "test": "node --require ts-node/register --test \"src/**/*.test.ts\"",
     "postinstall": "npm link ../commons",
     "sentry:sourcemaps": "echo WIP && exit 0",
     "sentry:sourcemaps2": "echo $SENTRY_AUTH_TOKEN | cut -c 1-15 && sentry sourcemap inject --org datsmysong --project backend ./build && sentry sourcemap upload --org datsmysong --project backend ./build"

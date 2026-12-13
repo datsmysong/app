@@ -1,15 +1,22 @@
 import type { ProcessedRoom } from "commons/room-types";
 import { useNavigation } from "expo-router";
-import { Alarm, CalendarBlank, Cube, Heart, MusicNote, User } from "phosphor-react-native";
+import {
+  Alarm,
+  CalendarBlank,
+  Cube,
+  Heart,
+  MusicNote,
+  User,
+} from "phosphor-react-native";
 import { useEffect, useState } from "react";
 import { FlatList, ScrollView, StyleSheet } from "react-native";
 
-import Button from "./Button";
 import InfoCard from "./InfoCard";
 import InactiveMusic from "./Music";
-import { Text, View } from "./Tamed";
+import { Text, View } from "./Themed";
 import Avatar from "./profile/Avatar";
-import H2 from "./text/H2";
+import Button from "./ui/Button";
+import { H2 } from "./ui/typography/Titles";
 import { getApiUrl } from "../lib/apiUrl";
 
 type RoomHistoryProps = {
@@ -85,8 +92,7 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
           <View>
             <View style={{ gap: 12 }}>
               <H2>
-                Historique des musiques ({processedRoom.playedSongs.length + ""}
-                )
+                Historique des musiques ({processedRoom.playedSongs.length})
               </H2>
               {processedRoom.playedSongs.map((song) => {
                 return <InactiveMusic key={song.position} music={song} />;
@@ -94,7 +100,7 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
             </View>
           </View>
           <View>
-            <H2>Participants ({processedRoom.participants.length + ""})</H2>
+            <H2>Participants ({processedRoom.participants.length})</H2>
             <FlatList
               data={processedRoom.participants}
               horizontal
