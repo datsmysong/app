@@ -15,7 +15,9 @@ import fastify, {
 import { Server } from "socket.io";
 import authRoutes from "./authRoutes";
 import { authenticateRequest, type Authenticator } from "./lib/auth-utils";
+import { isTrustedProxy } from "./lib/clientIp";
 import { HttpError } from "./lib/errors";
+import { authRouteOptions, defaultRateLimit } from "./lib/security";
 import type { LiveRooms } from "./lib/liveRooms";
 import type { Store } from "./lib/store";
 import type { FindTrack } from "./lib/tracks";
@@ -50,6 +52,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
       ignoreTrailingSlash: true,
       ignoreDuplicateSlashes: true,
     },
+    trustProxy: isTrustedProxy,
     logger: deps.logger ?? false,
   });
 
@@ -83,7 +86,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   app.setErrorHandler(replyWithSafeError);
 
   // Plugins hook into each route as it is declared, so they load before any route.
-  app.register(fastifyRateLimit, { max: 50, timeWindow: "1 minute" });
+  app.register(fastifyRateLimit, defaultRateLimit);
   app.register(fastifyCookie, {
     secret: deps.cookieSecret,
     hook: "onRequest",
@@ -107,8 +110,12 @@ function publicRoutes(app: FastifyInstance, _: unknown, done: () => void) {
 
   // Reached by browser redirects, so they authenticate with the session cookie.
   // SoundCloud only redirects to the root.
-  app.get("/", AuthCallbackSoundcloudGET);
-  app.get("/auth/callback/bind/spotify", AuthCallbackBindSpotifyGET);
+  app.get("/", authRouteOptions, AuthCallbackSoundcloudGET);
+  app.get(
+    "/auth/callback/bind/spotify",
+    authRouteOptions,
+    AuthCallbackBindSpotifyGET
+  );
   app.register(authRoutes, { prefix: "/auth" });
   done();
 }

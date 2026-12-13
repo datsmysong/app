@@ -68,3 +68,55 @@ test("a room code already in use is a conflict", async () => {
   });
   assert.equal(response.statusCode, 409);
 });
+
+test("every route is rate limited", async () => {
+  const { app } = testApp();
+  const statuses = [];
+  for (let i = 0; i < 51; i++) {
+    statuses.push((await app.inject({ url: "/health" })).statusCode);
+  }
+  assert.deepEqual(statuses.slice(0, 50), Array(50).fill(200));
+  assert.equal(statuses[50], 429);
+});
+
+test("account routes have a stricter limit", async () => {
+  const { app } = testApp();
+  const statuses = [];
+  for (let i = 0; i < 11; i++) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: {},
+    });
+    statuses.push(response.statusCode);
+  }
+  assert.deepEqual(statuses.slice(0, 10), Array(10).fill(400));
+  assert.equal(statuses[10], 429);
+});
+
+test("visitors behind Cloudflare get a bucket each", async () => {
+  const { app } = testApp();
+  const fromCloudflare = (visitor: string) =>
+    app.inject({
+      url: "/health",
+      remoteAddress: "172.18.0.5",
+      headers: { "cf-connecting-ip": visitor },
+    });
+  for (let i = 0; i < 50; i++) await fromCloudflare("203.0.113.1");
+
+  assert.equal((await fromCloudflare("203.0.113.1")).statusCode, 429);
+  assert.equal((await fromCloudflare("203.0.113.2")).statusCode, 200);
+});
+
+test("a direct client cannot pick its bucket", async () => {
+  const { app } = testApp();
+  const direct = (claimed: string) =>
+    app.inject({
+      url: "/health",
+      remoteAddress: "198.51.100.7",
+      headers: { "cf-connecting-ip": claimed, "x-forwarded-for": claimed },
+    });
+  for (let i = 0; i < 50; i++) await direct(`203.0.113.${i}`);
+
+  assert.equal((await direct("203.0.113.200")).statusCode, 429);
+});
