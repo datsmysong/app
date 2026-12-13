@@ -17,7 +17,7 @@ type LocalPlayerProps = {
 const LocalPlayer = forwardRef<LocalPlayerRemote | null, LocalPlayerProps>(
   ({ streamingService, socket }, ref) => {
     // Storing the ref of the SoundCloudPlayer component that returns a LocalPlayerRemote
-    const soundCloudRef: React.RefObject<LocalPlayerRemote> = useRef(null);
+    const soundCloudRef = useRef<LocalPlayerRemote>(null);
 
     const [remote, setRemote] = useState<LocalPlayerRemote | null>();
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { ScrollView, StyleSheet } from "react-native";
+import { ScrollView, ScrollViewInstance, StyleSheet } from "react-native";
 
 import Alert from "../../../../components/Alert";
 import ControlledInput from "../../../../components/ControlledInput";
@@ -34,9 +34,9 @@ export default function PersonalInfo() {
     saveImage: () => Promise<{
       error: string | null;
     }>;
-  }>();
+  }>(undefined);
 
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   const [initialUsername, setInitialUsername] = useState<string | null>(null);
   const [initialDisplayName, setInitialDisplayname] = useState<string | null>(

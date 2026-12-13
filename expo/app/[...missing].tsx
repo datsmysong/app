@@ -1,7 +1,5 @@
-import { Stack, useRouter } from "expo-router";
-import ArrowLeft from "phosphor-react-native/src/icons/ArrowLeft";
-import House from "phosphor-react-native/src/icons/House";
-import LinkBreak from "phosphor-react-native/src/icons/LinkBreak";
+import { Stack, useCanGoBack, useRouter } from "expo-router";
+import { ArrowLeft, House, LinkBreak } from "phosphor-react-native";
 import { ScrollView, View } from "react-native";
 
 import Button from "../components/ui/Button";
@@ -10,7 +8,7 @@ import { H1 } from "../components/ui/typography/Titles";
 
 export default function NotFoundScreen() {
   const expoRouter = useRouter();
-  const canGoBack = expoRouter.canGoBack();
+  const canGoBack = useCanGoBack();
 
   const goBack = () => {
     if (canGoBack) {

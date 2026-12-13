@@ -4,12 +4,8 @@ import { ScrollView, StyleSheet } from "react-native";
 import RoomConfigurationParametersList from "../../../../components/RoomConfigurationParametersList";
 import { View } from "../../../../components/Themed";
 
-interface MusicRoomParams {
-  id: string;
-}
-
 export default function RoomSettings() {
-  const { id } = useLocalSearchParams() as MusicRoomParams;
+  const { id } = useLocalSearchParams<{ id: string }>();
 
   return (
     <ScrollView>

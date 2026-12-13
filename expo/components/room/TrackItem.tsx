@@ -15,9 +15,9 @@ export default function TrackItem(prop: {
   index: number;
   roomId: string;
   isMenuDisabled: boolean;
-  handleDislike: () => void;
-  disliked: boolean;
-  addedBy: string;
+  handleDislike?: () => void;
+  disliked?: boolean;
+  addedBy?: string;
 }) {
   const {
     title,

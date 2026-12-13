@@ -1,5 +1,4 @@
-import { decode } from "base64-arraybuffer";
-import * as FileSystem from "expo-file-system";
+import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { Alert, Platform, Pressable, View } from "react-native";
@@ -43,7 +42,7 @@ const AvatarForm = forwardRef((props: AvatarProps, ref) => {
     }
 
     const fileName = `${user.user_profile_id}.jpg`;
-    const image = await getBase64Image(avatarUrl);
+    const image = await readImageBytes(avatarUrl);
 
     const { error } = await supabase.storage
       .from("avatars")
@@ -120,16 +119,10 @@ const AvatarForm = forwardRef((props: AvatarProps, ref) => {
 
 export default AvatarForm;
 
-const getBase64Image = async (uri: string) => {
+const readImageBytes = async (uri: string) => {
   if (Platform.OS === "web") {
-    const uriWithoutMIME = uri.split(",")[1];
-    const base64data = decode(uriWithoutMIME);
-    return base64data;
+    return (await fetch(uri)).arrayBuffer();
   }
 
-  const fileUri = uri;
-  const base64Data = await FileSystem.readAsStringAsync(fileUri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  return decode(base64Data);
+  return new File(uri).arrayBuffer();
 };
