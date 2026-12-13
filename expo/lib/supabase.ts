@@ -36,8 +36,10 @@ class SupabaseStorage {
 /**
  * Earlier versions also copied the session into a cookie every page script on
  * the domain could read. The API reads it no more: drop the copies left over.
+ * A copy is only visible under the path it was written on, so this runs on
+ * every page the app shows.
  */
-function forgetSessionCookies() {
+export function forgetSessionCookies() {
   if (Platform.OS !== "web" || typeof document === "undefined") return;
   const names = document.cookie
     .split(";")
