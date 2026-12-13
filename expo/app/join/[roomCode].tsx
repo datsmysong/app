@@ -1,7 +1,7 @@
-import { UserProfile } from "commons/database-types-utils";
+import { User } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet } from "react-native";
 
 import { View } from "../../components/Themed";
@@ -11,9 +11,11 @@ import { MediumSubtitle } from "../../components/ui/typography/Paragraphs";
 import { H2 } from "../../components/ui/typography/Titles";
 import { getParticipant, joinRoom } from "../../lib/room-utils";
 import { supabase } from "../../lib/supabase";
-import { useUserProfile } from "../../lib/userProfile";
+import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
+import { getUserProfile } from "../../lib/userProfile";
 
 type Room = { id: string; name: string };
+type Profile = NonNullable<Awaited<ReturnType<typeof getUserProfile>>>;
 
 // Opening a link never joins by itself: joining shows the user's profile to
 // the room, so it waits for an explicit tap.
@@ -22,63 +24,68 @@ type JoinState =
   | { phase: "signedOut" }
   | { phase: "notFound" }
   | { phase: "loadFailed" }
-  | { phase: "confirming"; room: Room }
-  | { phase: "joining"; room: Room }
-  | { phase: "joinFailed"; room: Room };
+  | { phase: "confirming"; room: Room; profile: Profile }
+  | { phase: "joining"; room: Room; profile: Profile }
+  | { phase: "joinFailed"; room: Room; profile: Profile };
+
+type Lookup = { state: JoinState } | { memberOf: string };
+
+async function lookUpRoom(roomCode: string, user: User): Promise<Lookup> {
+  const profile = await getUserProfile(user.id);
+  if (!profile) return { state: { phase: "loadFailed" } };
+
+  const { data: room, error } = await supabase
+    .from("rooms")
+    .select("id, name")
+    .eq("code", roomCode)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) return { state: { phase: "loadFailed" } };
+  if (!room) return { state: { phase: "notFound" } };
+
+  // Already a member: the user agreed when they joined.
+  const { data: participant } = await getParticipant(room.id, profile);
+  if (participant?.length) return { memberOf: room.id };
+
+  return { state: { phase: "confirming", room, profile } };
+}
 
 export default function JoinPage() {
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
-  const userProfile = useUserProfile();
+  const user = useSupabaseUserHook();
   const currentPageLink = Linking.useURL();
-  const [state, setState] = useState<JoinState>({ phase: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
-  // Resolves where the link leads. Returns nothing when it redirects.
-  const resolveRoom = useCallback(
-    async (profile: UserProfile): Promise<JoinState | undefined> => {
-      const { data: room, error } = await supabase
-        .from("rooms")
-        .select("id, name")
-        .eq("code", roomCode)
-        .eq("is_active", true)
-        .maybeSingle();
-
-      if (error) return { phase: "loadFailed" };
-      if (!room) return { phase: "notFound" };
-
-      // Already a member: the user agreed when they joined.
-      const { data: participant } = await getParticipant(room.id, profile);
-      if (participant?.length) {
-        router.replace(`/rooms/${room.id}`);
-        return undefined;
-      }
-      return { phase: "confirming", room };
-    },
-    [roomCode]
-  );
+  // A result belongs to one lookup: a new code, user or retry makes it stale,
+  // so an older answer can neither show nor redirect.
+  const lookupKey = `${roomCode}:${user?.id}:${attempt}`;
+  const [result, setResult] = useState<{ key: string; state: JoinState }>();
+  const currentKey = useRef(lookupKey);
+  useEffect(() => {
+    currentKey.current = lookupKey;
+    return () => {
+      currentKey.current = "";
+    };
+  }, [lookupKey]);
 
   useEffect(() => {
-    if (!userProfile) return;
-    let isCurrent = true;
-    resolveRoom(userProfile).then((next) => {
-      if (isCurrent && next) setState(next);
+    if (!user) return;
+    lookUpRoom(roomCode, user).then((lookup) => {
+      if (currentKey.current !== lookupKey) return;
+      if ("memberOf" in lookup) router.replace(`/rooms/${lookup.memberOf}`);
+      else setResult({ key: lookupKey, state: lookup.state });
     });
-    return () => {
-      isCurrent = false;
-    };
-  }, [resolveRoom, userProfile]);
+  }, [lookupKey, roomCode, user]);
 
-  async function handleRetry() {
-    if (!userProfile) return;
-    setState({ phase: "loading" });
-    const next = await resolveRoom(userProfile);
-    if (next) setState(next);
-  }
-
-  async function handleJoin(room: Room) {
-    setState({ phase: "joining", room });
-    const { error } = await joinRoom(room.id, userProfile ?? null, false);
-    if (error) return setState({ phase: "joinFailed", room });
-
+  async function handleJoin(room: Room, profile: Profile) {
+    const key = lookupKey;
+    setResult({ key, state: { phase: "joining", room, profile } });
+    const { error } = await joinRoom(room.id, profile, false);
+    if (currentKey.current !== key) return;
+    if (error) {
+      return setResult({ key, state: { phase: "joinFailed", room, profile } });
+    }
     router.replace(`/rooms/${room.id}`);
   }
 
@@ -103,13 +110,13 @@ export default function JoinPage() {
     </Button>
   );
 
-  // The profile is undefined while the session loads, null when signed out.
+  // The user is undefined while the session loads, null when signed out.
   const view: JoinState =
-    userProfile === null
+    user === null
       ? { phase: "signedOut" }
-      : userProfile === undefined
+      : user === undefined || result?.key !== lookupKey
         ? { phase: "loading" }
-        : state;
+        : result.state;
 
   switch (view.phase) {
     case "loading":
@@ -160,7 +167,7 @@ export default function JoinPage() {
         <View style={styles.container}>
           <Warning label="Impossible de charger la salle. Vérifiez votre connexion, puis réessayez." />
           <View style={styles.actions}>
-            <Button block onPress={handleRetry}>
+            <Button block onPress={() => setAttempt((count) => count + 1)}>
               Réessayer
             </Button>
             {backButton}
@@ -186,7 +193,7 @@ export default function JoinPage() {
             <Button
               block
               loading={view.phase === "joining"}
-              onPress={() => handleJoin(view.room)}
+              onPress={() => handleJoin(view.room, view.profile)}
             >
               Rejoindre la salle
             </Button>
