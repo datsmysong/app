@@ -1,187 +1,228 @@
+import { User } from "@supabase/supabase-js";
 import * as Linking from "expo-linking";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, StyleSheet } from "react-native";
 
-import Alert from "../../components/Alert";
+import { View } from "../../components/Themed";
+import Warning from "../../components/Warning";
 import Button from "../../components/ui/Button";
-import { getParticipant, getRoomId, joinRoom } from "../../lib/room-utils";
-import { useUserProfile } from "../../lib/userProfile";
+import { MediumSubtitle } from "../../components/ui/typography/Paragraphs";
+import { H2 } from "../../components/ui/typography/Titles";
+import { getParticipant, joinRoom } from "../../lib/room-utils";
+import { supabase } from "../../lib/supabase";
+import { useSupabaseUserHook } from "../../lib/useSupabaseUser";
+import { getUserProfile } from "../../lib/userProfile";
+
+type Room = { id: string; name: string };
+type Profile = NonNullable<Awaited<ReturnType<typeof getUserProfile>>>;
+
+// Opening a link never joins by itself: joining shows the user's profile to
+// the room, so it waits for an explicit tap.
+type JoinState =
+  | { phase: "loading" }
+  | { phase: "signedOut" }
+  | { phase: "notFound" }
+  | { phase: "loadFailed" }
+  | { phase: "confirming"; room: Room; profile: Profile }
+  | { phase: "joining"; room: Room; profile: Profile }
+  | { phase: "joinFailed"; room: Room; profile: Profile };
+
+type Lookup = { state: JoinState } | { memberOf: string };
+
+async function lookUpRoom(roomCode: string, user: User): Promise<Lookup> {
+  const profile = await getUserProfile(user.id);
+  if (!profile) return { state: { phase: "loadFailed" } };
+
+  const { data: room, error } = await supabase
+    .from("rooms")
+    .select("id, name")
+    .eq("code", roomCode)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) return { state: { phase: "loadFailed" } };
+  if (!room) return { state: { phase: "notFound" } };
+
+  // Already a member: the user agreed when they joined.
+  const { data: participant } = await getParticipant(room.id, profile);
+  if (participant?.length) return { memberOf: room.id };
+
+  return { state: { phase: "confirming", room, profile } };
+}
 
 export default function JoinPage() {
   const { roomCode } = useLocalSearchParams<{ roomCode: string }>();
-  const isInsideApplication = Platform.OS !== "web";
-
-  const [isParticipant, setIsParticipant] = useState<boolean>();
-  const [roomId, setRoomId] = useState<string>();
+  const user = useSupabaseUserHook();
   const currentPageLink = Linking.useURL();
+  const [attempt, setAttempt] = useState(0);
 
-  const userProfile = useUserProfile();
-  /**
-   * This effect fetches the user and the room id based on the room code given in the route
-   * during the first render of the page.
-   */
+  // A result belongs to one lookup: a new code, user or retry makes it stale,
+  // so an older answer can neither show nor redirect.
+  const lookupKey = `${roomCode}:${user?.id}:${attempt}`;
+  const [result, setResult] = useState<{ key: string; state: JoinState }>();
+  const currentKey = useRef(lookupKey);
   useEffect(() => {
-    const fetchRoomId = async () => {
-      const { data: roomId, error: roomsError } = await getRoomId(roomCode);
-
-      if (roomsError || !roomId) {
-        return Alert.alert(
-          "Aucune salle d'écoute n'a été trouvée avec ce code."
-        );
-      }
-
-      setRoomId(roomId);
+    currentKey.current = lookupKey;
+    return () => {
+      currentKey.current = "";
     };
-    fetchRoomId();
-  }, []);
+  }, [lookupKey]);
 
-  /**
-   * This effect fetches the participant based on the user profile and the room id.
-   */
   useEffect(() => {
-    if (!userProfile || !roomId) return;
+    if (!user) return;
+    lookUpRoom(roomCode, user).then((lookup) => {
+      if (currentKey.current !== lookupKey) return;
+      if ("memberOf" in lookup) router.replace(`/rooms/${lookup.memberOf}`);
+      else setResult({ key: lookupKey, state: lookup.state });
+    });
+  }, [lookupKey, roomCode, user]);
 
-    const fetchParticipant = async () => {
-      const { data } = await getParticipant(roomId, userProfile);
-
-      setIsParticipant((data?.length ?? 0) > 0);
-    };
-
-    fetchParticipant();
-  }, [userProfile, roomId]);
-
-  /**
-   * This automatically joins the user to the room if he is on mobile and not a participant.
-   * When this page is opened inside the app, we don't want to show the choice to join the room.
-   * We instead join the room automatically and redirect the user to the room page.
-   */
-  useEffect(() => {
-    if (isParticipant === undefined) return;
-    if (!userProfile || !isInsideApplication || !roomId) return;
-
-    if (!isParticipant) {
-      joinRoom(roomId, userProfile, isParticipant).then((result) => {
-        if (result.error) {
-          return Alert.alert("Impossible de rejoindre la salle d'écoute.");
-        }
-      });
+  async function handleJoin(room: Room, profile: Profile) {
+    const key = lookupKey;
+    setResult({ key, state: { phase: "joining", room, profile } });
+    const { error } = await joinRoom(room.id, profile, false);
+    if (currentKey.current !== key) return;
+    if (error) {
+      return setResult({ key, state: { phase: "joinFailed", room, profile } });
     }
+    router.replace(`/rooms/${room.id}`);
+  }
 
-    router.replace(`/rooms/${roomId}`);
-  }, [userProfile, isInsideApplication, roomId, isParticipant]);
+  function handleBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  }
 
-  /**
-   * Returns the app link based on the current environment and room code.
-   * On production, the app link is a deep link to the app (datsmysong://)
-   * On development, the app link is a deep link to the Expo Go app (exp://)
-   * Currently, this doesn't support native development builds.
-   * @returns The app link.
-   */
+  // On the web, the same link can open the installed app instead.
   function getAppLink(): string {
-    const production = process.env.NODE_ENV === "production";
-    if (production) {
+    if (process.env.NODE_ENV === "production") {
       return `datsmysong://join/${roomCode}`;
-    } else {
-      if (!currentPageLink) return "";
-
-      const host = currentPageLink.split("/").slice(2, 3).join("/");
-      return `exp://${host}/--/join/${roomCode}`;
     }
+    if (!currentPageLink) return "";
+    const host = currentPageLink.split("/").slice(2, 3).join("/");
+    return `exp://${host}/--/join/${roomCode}`;
   }
 
-  /**
-   * Handles the action when the user continues on the website.
-   * If the user is already a participant, it replaces the current route with the room route.
-   * Otherwise, it joins the room and replaces the current route with the room route.
-   */
-  async function handleContinueOnWebsite() {
-    if (isParticipant) return router.replace(`/rooms/${roomId}`);
-    if (!roomId || userProfile === undefined) return;
-
-    const { error } = await joinRoom(roomId, userProfile, isParticipant);
-    if (error)
-      return Alert.alert("Impossible de rejoindre la salle d'écoute: " + error);
-
-    router.replace(`/rooms/${roomId}`);
-  }
-
-  function handleAnonymousJoin() {
-    return Alert.alert("Fonctionnalité non implémentée");
-  }
-
-  return (
-    <View style={styles.choiceContainer}>
-      {roomCode && (
-        <>
-          {isInsideApplication && (
-            <Text style={styles.title}>Redirection en cours...</Text>
-          )}
-          {!isInsideApplication && (
-            <>
-              {isParticipant && (
-                <>
-                  <Text style={styles.title}>
-                    Vous avez déjà rejoint la salle d'écoute "{roomCode}" !
-                  </Text>
-                  <Text style={styles.title}>
-                    Comment souhaitez-vous continuer ?
-                  </Text>
-                </>
-              )}
-              {!isParticipant && (
-                <Text style={styles.title}>
-                  Vous êtes sur le point de rejoindre la salle d'écoute "
-                  {roomCode}"
-                </Text>
-              )}
-
-              <View style={styles.buttonContainer}>
-                <Button block type="filled" href={getAppLink()}>
-                  Ouvrir dans l'application
-                </Button>
-                {!userProfile && (
-                  <Button block type="outline" onPress={handleAnonymousJoin}>
-                    Continuer en tant qu'invité
-                  </Button>
-                )}
-                {userProfile && (
-                  <Button
-                    block
-                    type="outline"
-                    onPress={handleContinueOnWebsite}
-                  >
-                    Continuer sur le site
-                  </Button>
-                )}
-              </View>
-            </>
-          )}
-        </>
-      )}
-      {!roomCode && (
-        <Text style={styles.title}>
-          Aucun code de salle d'écoute n'a été retourné
-        </Text>
-      )}
-    </View>
+  const backButton = (
+    <Button block type="outline" onPress={handleBack}>
+      Retour
+    </Button>
   );
+
+  // The user is undefined while the session loads, null when signed out.
+  const view: JoinState =
+    user === null
+      ? { phase: "signedOut" }
+      : user === undefined || result?.key !== lookupKey
+        ? { phase: "loading" }
+        : result.state;
+
+  switch (view.phase) {
+    case "loading":
+      return (
+        <View style={[styles.container, styles.centered]}>
+          <ActivityIndicator size="large" />
+        </View>
+      );
+
+    case "signedOut":
+      return (
+        <View style={styles.container}>
+          <View style={styles.text}>
+            <H2>Connectez-vous pour rejoindre cette salle</H2>
+            <MediumSubtitle>
+              Un compte est nécessaire pour écouter avec les autres.
+            </MediumSubtitle>
+          </View>
+          <View style={styles.actions}>
+            <Button block onPress={() => router.push("/auth")}>
+              Se connecter
+            </Button>
+            {Platform.OS === "web" && (
+              <Button block type="outline" href={getAppLink()}>
+                Ouvrir dans l'application
+              </Button>
+            )}
+            {backButton}
+          </View>
+        </View>
+      );
+
+    case "notFound":
+      return (
+        <View style={styles.container}>
+          <Warning label="Aucune salle n'a été trouvée avec ce code." />
+          <View style={styles.actions}>
+            <Button block onPress={() => router.replace("/rooms/join")}>
+              Saisir un code
+            </Button>
+            {backButton}
+          </View>
+        </View>
+      );
+
+    case "loadFailed":
+      return (
+        <View style={styles.container}>
+          <Warning label="Impossible de charger la salle. Vérifiez votre connexion, puis réessayez." />
+          <View style={styles.actions}>
+            <Button block onPress={() => setAttempt((count) => count + 1)}>
+              Réessayer
+            </Button>
+            {backButton}
+          </View>
+        </View>
+      );
+
+    case "confirming":
+    case "joining":
+    case "joinFailed":
+      return (
+        <View style={styles.container}>
+          <View style={styles.text}>
+            <H2>Rejoindre « {view.room.name} » ?</H2>
+            <MediumSubtitle>
+              Les participants de cette salle verront votre profil.
+            </MediumSubtitle>
+          </View>
+          {view.phase === "joinFailed" && (
+            <Warning label="Impossible de rejoindre la salle. Réessayez dans un instant." />
+          )}
+          <View style={styles.actions}>
+            <Button
+              block
+              loading={view.phase === "joining"}
+              onPress={() => handleJoin(view.room, view.profile)}
+            >
+              Rejoindre la salle
+            </Button>
+            {Platform.OS === "web" && (
+              <Button block type="outline" href={getAppLink()}>
+                Ouvrir dans l'application
+              </Button>
+            )}
+            {backButton}
+          </View>
+        </View>
+      );
+  }
 }
 
 const styles = StyleSheet.create({
-  choiceContainer: {
+  container: {
     flex: 1,
     justifyContent: "center",
-    marginHorizontal: 24,
-    gap: 10,
+    padding: 24,
+    gap: 32,
   },
-  buttonContainer: {
-    gap: 8,
+  centered: {
+    alignItems: "center",
   },
-  title: {
-    marginBottom: 20,
-    fontSize: 28,
-    fontWeight: "bold",
-    textAlign: "center",
+  text: {
+    gap: 12,
+  },
+  actions: {
+    gap: 12,
   },
 });
