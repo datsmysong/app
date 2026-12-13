@@ -81,25 +81,29 @@ const providers: Record<LinkableService, Provider> = {
       }),
     }),
   },
+  // https://developers.soundcloud.com/docs/api/guide#authentication
   soundcloud: {
     callbackPath: "/",
-    authorizeUrl: ({ state, redirectUri }) => {
-      const url = new URL("https://soundcloud.com/connect");
+    authorizeUrl: ({ state, codeVerifier, redirectUri }) => {
+      const url = new URL("https://secure.soundcloud.com/authorize");
       url.search = new URLSearchParams({
         client_id: process.env.SOUNDCLOUD_CLIENT_ID ?? "",
         redirect_uri: redirectUri,
         response_type: "code",
+        code_challenge: pkceChallenge(codeVerifier),
+        code_challenge_method: "S256",
         state,
       }).toString();
       return url;
     },
-    tokenRequest: ({ code, redirectUri }) => ({
-      url: "https://api.soundcloud.com/oauth2/token",
+    tokenRequest: ({ code, codeVerifier, redirectUri }) => ({
+      url: "https://secure.soundcloud.com/oauth/token",
       body: new URLSearchParams({
+        grant_type: "authorization_code",
         client_id: process.env.SOUNDCLOUD_CLIENT_ID ?? "",
         client_secret: process.env.SOUNDCLOUD_CLIENT_SECRET ?? "",
-        grant_type: "authorization_code",
         redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
         code,
       }),
     }),

@@ -5,7 +5,7 @@ import { createAccountLinks } from "../lib/accountLinks";
 import { serviceIds } from "../lib/linkProviders";
 import type { OneTimeStore } from "../lib/oneTimeStore";
 import { userRateLimit } from "../lib/security";
-import { fakeNetwork, json } from "../testing/fakeNetwork";
+import { fakeNetwork, json, type SentRequest } from "../testing/fakeNetwork";
 import { bearer, ids, testApp, tokens } from "../testing/fakes";
 
 const BACKEND = "https://api.datsmysong.test";
@@ -16,7 +16,39 @@ const LINK_COOKIE = "__Host-link_flow";
 // ─── Account linking ─────────────────────────────────────────────────────────
 
 const SPOTIFY_TOKEN = "https://accounts.spotify.com/api/token";
-const SOUNDCLOUD_TOKEN = "https://api.soundcloud.com/oauth2/token";
+// https://developers.soundcloud.com/docs/api/guide#authentication
+const SOUNDCLOUD_AUTHORIZE = "https://secure.soundcloud.com/authorize";
+const SOUNDCLOUD_TOKEN = "https://secure.soundcloud.com/oauth/token";
+
+const s256 = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
+/** The PKCE challenges of the SoundCloud authorization pages the tests opened. */
+const soundCloudChallenges = new Set<string>();
+
+/**
+ * SoundCloud's token endpoint as its guide describes it: a confidential
+ * client, and a verifier matching the S256 challenge its authorization page
+ * was opened with.
+ */
+function soundCloudToken({ body }: SentRequest) {
+  const form = new URLSearchParams(body);
+  const verifier = form.get("code_verifier");
+  const valid =
+    form.get("grant_type") === "authorization_code" &&
+    form.get("client_id") === "test-soundcloud-id" &&
+    form.get("client_secret") === "test-soundcloud-secret" &&
+    form.get("redirect_uri") === BACKEND &&
+    form.get("code") !== null &&
+    verifier !== null &&
+    soundCloudChallenges.has(s256(verifier));
+  if (!valid) return json({ error: "invalid_grant" }, 400);
+  return json({
+    access_token: "sc-access",
+    refresh_token: "sc-refresh",
+    expires_in: 3599,
+    scope: "",
+  });
+}
 
 function providers(t: TestContext, status = 200) {
   return fakeNetwork(t, {
@@ -24,8 +56,7 @@ function providers(t: TestContext, status = 200) {
       status === 200
         ? json({ access_token: "linked-access", refresh_token: "linked-refresh" })
         : json({ error: "invalid_grant", error_description: "Invalid authorization code" }, status),
-    [SOUNDCLOUD_TOKEN]: () =>
-      json({ access_token: "sc-access", refresh_token: "sc-refresh" }),
+    [SOUNDCLOUD_TOKEN]: soundCloudToken,
   });
 }
 
@@ -45,6 +76,9 @@ async function startLink(
     payload: { returnTo, scopes: "user-read-email streaming" },
   });
   const url = response.statusCode === 200 ? new URL(response.json().url) : null;
+  if (url && url.origin + url.pathname === SOUNDCLOUD_AUTHORIZE) {
+    soundCloudChallenges.add(url.searchParams.get("code_challenge") ?? "");
+  }
   const cookie = response.cookies.find((c) => c.name === LINK_COOKIE);
   return { response, url, state: url?.searchParams.get("state") ?? "", cookie };
 }
@@ -209,6 +243,50 @@ test("declining on the provider's page goes back to the app, unlinked", async (t
   assert.equal(response.headers.location, `${FRONTEND}/profile/account/integration`);
   assert.equal(bindings.size, 0);
   assert.deepEqual(sent, []);
+});
+
+test("SoundCloud links through its current endpoints, with PKCE", async (t) => {
+  const sent = providers(t);
+  const { app, bindings } = testApp();
+  const { url, state, cookie } = await startLink(app, { service: "soundcloud" });
+
+  assert.equal(url!.origin + url!.pathname, SOUNDCLOUD_AUTHORIZE);
+  assert.equal(url!.searchParams.get("response_type"), "code");
+  assert.equal(url!.searchParams.get("client_id"), "test-soundcloud-id");
+  assert.equal(url!.searchParams.get("redirect_uri"), BACKEND);
+  assert.equal(url!.searchParams.get("code_challenge_method"), "S256");
+  assert.match(url!.searchParams.get("code_challenge") ?? "", /^[\w-]{43}$/);
+  assert.equal(url!.searchParams.get("state"), state);
+
+  const response = await app.inject({
+    url: `/?code=sc-code&state=${state}`,
+    cookies: { [LINK_COOKIE]: cookie!.value },
+  });
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, `${FRONTEND}/profile/account/integration`);
+  assert.equal(bindings.get(`${ids.alice} ${serviceIds.soundcloud}`)?.accessToken, "sc-access");
+  const verifier = new URLSearchParams(sent[0].body).get("code_verifier")!;
+  assert.equal(s256(verifier), url!.searchParams.get("code_challenge"));
+});
+
+test("the SoundCloud stub refuses a code without the verifier of its challenge", async (t) => {
+  providers(t);
+  const { url } = await startLink(testApp().app, { service: "soundcloud" });
+  assert.ok(url);
+  const trade = (verifier?: string) => {
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: "test-soundcloud-id",
+      client_secret: "test-soundcloud-secret",
+      redirect_uri: BACKEND,
+      code: "sc-code",
+    });
+    if (verifier !== undefined) body.set("code_verifier", verifier);
+    return fetch(SOUNDCLOUD_TOKEN, { method: "POST", body });
+  };
+  // What the API sent before it used PKCE.
+  assert.equal((await trade()).status, 400);
+  assert.equal((await trade("b".repeat(43))).status, 400);
 });
 
 test("a web link's state works once", async (t) => {
