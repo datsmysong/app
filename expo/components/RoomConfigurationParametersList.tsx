@@ -7,7 +7,7 @@ import Alert from "./Alert";
 import ParametersList from "./ParametersList";
 import { View } from "./Themed";
 import Button from "./ui/Button";
-import { getApiUrl } from "../lib/apiUrl";
+import { apiErrorMessage, apiFetch } from "../lib/api";
 import { supabase } from "../lib/supabase";
 
 interface ParametersListProps {
@@ -17,8 +17,6 @@ interface ParametersListProps {
 export default function RoomConfigurationParametersList({
   roomId,
 }: ParametersListProps) {
-  const baseUrl = getApiUrl();
-  const [roomConfigurationId, setRoomConfigurationId] = useState<string>("");
   const [canSkip, setCanSkip] = useState(true);
   const [sliderPercentageValue, setSliderPercentageValue] = useState(70);
   const [maxMusicDuration, setMaxMusicDuration] = useState("150");
@@ -49,7 +47,6 @@ export default function RoomConfigurationParametersList({
       }
 
       const config = data.room_configurations;
-      setRoomConfigurationId(data.configuration_id ?? "");
       setCanSkip(config.vote_skipping);
       setSliderPercentageValue(config.vote_skipping_needed_percentage);
       setMaxMusicDuration(config.max_music_duration.toString());
@@ -61,21 +58,15 @@ export default function RoomConfigurationParametersList({
 
   // To update the room configuration
   const handleSave = async () => {
-    const roomConfiguration = await fetch(
-      baseUrl + "/room/configuration/" + roomConfigurationId,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          voteSkipping: canSkip,
-          voteSkippingPercentage: sliderPercentageValue,
-          maxMusicPerUser: parseInt(maxMusicPerUser, 10),
-          maxMusicDuration: parseInt(maxMusicDuration, 10),
-        }),
-      }
-    );
+    const roomConfiguration = await apiFetch(`/room/${roomId}/configuration`, {
+      method: "POST",
+      body: JSON.stringify({
+        voteSkipping: canSkip,
+        voteSkippingPercentage: sliderPercentageValue,
+        maxMusicPerUser: parseInt(maxMusicPerUser, 10),
+        maxMusicDuration: parseInt(maxMusicDuration, 10),
+      }),
+    });
 
     if (!roomConfiguration.ok) {
       Alert.alert(
@@ -88,11 +79,9 @@ export default function RoomConfigurationParametersList({
   };
 
   const deleteRoom = async () => {
-    const url: URL = new URL("/room/" + roomId, getApiUrl());
-
-    const response = await fetch(url + "/end", { credentials: "include" });
+    const response = await apiFetch(`/room/${roomId}/end`, { method: "POST" });
     if (!response.ok && process.env.NODE_ENV !== "production") {
-      Alert.alert(await response.text());
+      Alert.alert(await apiErrorMessage(response));
     }
   };
 

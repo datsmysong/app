@@ -20,6 +20,7 @@ export interface CustomTextInputProps {
   secureTextEntry?: boolean;
   onSubmitEditing?: () => void;
   autofocus?: boolean;
+  maxLength?: number;
 }
 
 export default function CustomTextInput({
@@ -34,6 +35,7 @@ export default function CustomTextInput({
   secureTextEntry,
   onSubmitEditing,
   autofocus,
+  maxLength,
 }: CustomTextInputProps) {
   const [isFocused, setIsFocused] = useState(false);
 
@@ -54,6 +56,7 @@ export default function CustomTextInput({
       autoComplete={autoComplete ? autoComplete : "off"}
       secureTextEntry={secureTextEntry}
       onSubmitEditing={onSubmitEditing}
+      maxLength={maxLength}
     />
   );
 }

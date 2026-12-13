@@ -14,10 +14,10 @@ import { FlatList, ScrollView, StyleSheet } from "react-native";
 import InfoCard from "./InfoCard";
 import InactiveMusic from "./Music";
 import { Text, View } from "./Themed";
+import { apiFetch } from "../lib/api";
 import Avatar from "./profile/Avatar";
 import Button from "./ui/Button";
 import { H2 } from "./ui/typography/Titles";
-import { getApiUrl } from "../lib/apiUrl";
 
 type RoomHistoryProps = {
   roomId: string;
@@ -29,22 +29,13 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
   const [processedRoom, setProcessedRoom] = useState<ProcessedRoom>();
   const [error, setError] = useState<string>();
 
-  const apiUrl = getApiUrl();
-
   useEffect(() => {
     const fetchProcessedRoomData = async () => {
-      const data = await fetch(`${apiUrl}/room/${roomId}`, {
-        method: "GET",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
+      const data = await apiFetch(`/room/${roomId}`);
+      if (!data.ok)
+        return setError("Impossible de charger le résumé de cette salle.");
 
-      const dataJson = await data.json();
-      if (dataJson.error) return setError(dataJson.error);
-
-      const processedRoomData = dataJson as ProcessedRoom;
+      const processedRoomData = (await data.json()) as ProcessedRoom;
       setProcessedRoom(processedRoomData);
 
       navigation.setOptions({
@@ -108,7 +99,7 @@ const RoomHistory: React.FC<RoomHistoryProps> = ({ roomId }) => {
                 <View style={styles.avatars}>
                   <Avatar
                     style={{ width: 80, height: 80 }}
-                    id={participant.profile.userProfile?.user_profile_id}
+                    id={participant.profile.userProfileId ?? undefined}
                   />
                   <Text style={{ fontFamily: "Outfit-Medium", fontSize: 16 }}>
                     {participant.profile.nickname}

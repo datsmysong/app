@@ -1,40 +1,46 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { adminSupabase } from "../server";
+import { caller } from "../lib/auth-utils";
+import { ForbiddenError, NotFoundError } from "../lib/errors";
+import { roleInRoomOrNotFound } from "../lib/roomRole";
+import type { RoomRules } from "../lib/store";
 
-interface BodyParams {
-  voteSkipping: boolean;
-  voteSkippingPercentage: number;
-  maxMusicPerUser: number;
-  maxMusicDuration: number;
-}
+export const roomRulesSchema = {
+  voteSkipping: { type: "boolean" },
+  voteSkippingPercentage: { type: "integer", minimum: 0, maximum: 100 },
+  maxMusicPerUser: { type: "integer", minimum: 1, maximum: 100 },
+  // In seconds: up to a day, for long mixes.
+  maxMusicDuration: { type: "integer", minimum: 1, maximum: 86400 },
+} as const;
 
-export interface QueryParams {
-  id: string;
-}
+export const roomConfigurationUpdateSchema = {
+  params: {
+    type: "object",
+    required: ["id"],
+    properties: { id: { type: "string", format: "uuid" } },
+  },
+  body: {
+    type: "object",
+    additionalProperties: false,
+    required: Object.keys(roomRulesSchema),
+    properties: roomRulesSchema,
+  },
+} as const;
 
 export default async function RoomConfigurationUpdatePOST(
-  req: FastifyRequest,
-  res: FastifyReply
+  request: FastifyRequest<{ Params: { id: string }; Body: RoomRules }>,
+  reply: FastifyReply
 ) {
-  const bodyParams = req.body as BodyParams;
-  const {
-    voteSkipping,
-    voteSkippingPercentage,
-    maxMusicPerUser,
-    maxMusicDuration,
-  } = bodyParams;
+  const { store } = request.server;
+  const { room, role } = await roleInRoomOrNotFound(
+    store,
+    request.params.id,
+    caller(request).profileId
+  );
+  if (role !== "host")
+    throw new ForbiddenError("Only the host can change the room settings");
+  if (!room.configurationId)
+    throw new NotFoundError("This room has no settings");
 
-  const { id } = req.params as QueryParams;
-
-  const { error, status } = await adminSupabase
-    .from("room_configurations")
-    .update({
-      vote_skipping: voteSkipping,
-      vote_skipping_needed_percentage: voteSkippingPercentage,
-      max_music_count_in_queue_per_participant: maxMusicPerUser,
-      max_music_duration: maxMusicDuration,
-    })
-    .eq("id", id);
-
-  return res.code(status).send(error || "room configuration updated");
+  await store.updateRoomConfiguration(room.configurationId, request.body);
+  return reply.code(204).send();
 }

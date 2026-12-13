@@ -11,8 +11,10 @@ import Chip from "../../../../components/ui/Chip";
 import { Subtitle } from "../../../../components/ui/typography/Paragraphs";
 import { H2 } from "../../../../components/ui/typography/Titles";
 import { useAsyncError } from "../../../../lib/AsyncError";
-import { getApiUrl } from "../../../../lib/apiUrl";
+import { apiFetch } from "../../../../lib/api";
 import { bindServiceToAccount } from "../../../../lib/providerMethods";
+
+type BoundServiceId = Pick<BoundService, "service_id">;
 
 const StreamingServiceChips = ({ service }: { service: StreamingService }) => {
   return (
@@ -41,14 +43,12 @@ const StreamingServiceChips = ({ service }: { service: StreamingService }) => {
 
 export default function ProfileIntegration() {
   const [servicesData, setServicesData] = useState([] as StreamingService[]);
-  const [boundServices, setBoundServices] = useState([] as BoundService[]); // To know which services are bound to the currrent user
+  const [boundServices, setBoundServices] = useState([] as BoundServiceId[]); // To know which services are bound to the currrent user
   const throwError = useAsyncError();
-
-  const baseUrl = getApiUrl();
 
   useEffect(() => {
     const fetchStreamingServicesData = async () => {
-      const services = await fetch(baseUrl + "/streaming-services");
+      const services = await apiFetch("/streaming-services");
       if (!services.ok) {
         Alert.alert(
           "Erreur serveur, revenez plus tard ou contactez un administrateur"
@@ -62,9 +62,7 @@ export default function ProfileIntegration() {
     fetchStreamingServicesData().catch(throwError);
 
     const fetchBoundServices = async () => {
-      const responseBoundServices = await fetch(baseUrl + "/user/bound", {
-        credentials: "include",
-      });
+      const responseBoundServices = await apiFetch("/user/bound");
       if (!responseBoundServices.ok) {
         throw new Error(
           "Impossible de récupérer les services liés à votre compte"
@@ -78,7 +76,7 @@ export default function ProfileIntegration() {
     fetchBoundServices().catch(throwError);
   }, []);
 
-  const getServiceIds = (boundServices: BoundService[]) => {
+  const getServiceIds = (boundServices: BoundServiceId[]) => {
     const serviceIds = [];
     for (const [, value] of Object.entries(boundServices)) {
       if (value) {
@@ -95,10 +93,7 @@ export default function ProfileIntegration() {
   };
 
   const unbindService = (serviceId: string) => {
-    fetch(baseUrl + "/streaming-service/" + serviceId, {
-      method: "DELETE",
-      credentials: "include",
-    })
+    apiFetch("/streaming-service/" + serviceId, { method: "DELETE" })
       .then((resUnbound) => {
         if (!resUnbound.ok) {
           Alert.alert(

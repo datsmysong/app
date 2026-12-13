@@ -14,7 +14,7 @@ import ParametersList from "../../../components/ParametersList";
 import ServiceList from "../../../components/ServicesList";
 import Warning from "../../../components/Warning";
 import Button from "../../../components/ui/Button";
-import { getApiUrl } from "../../../lib/apiUrl";
+import { apiFetch } from "../../../lib/api";
 
 type CreateRoomFormBody = {
   name: string;
@@ -32,6 +32,9 @@ export type StreamingService = {
   image_url: string;
 };
 
+/** The backend and the database allow up to 64 characters for each. */
+const ROOM_TEXT_MAX_LENGTH = 64;
+
 export default function CreateRoom() {
   const [roomName, setRoomName] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -39,21 +42,14 @@ export default function CreateRoom() {
   const [maxMusicPerUser, setMaxMusicPerUser] = useState("3");
   const [maxMusicDuration, setMaxMusicDuration] = useState("300");
   const [canVote, setCanVote] = useState(true);
-  const [isFormValid, setIsFormValid] = useState(false);
   const [selectedService, setSelectedService] =
     useState<StreamingService["service_id"]>();
   const [error, setError] = useState<boolean>();
   const [errorMessage, setErrorMessage] = useState<string>();
 
-  const baseUrl = getApiUrl();
-
-  useEffect(() => {
-    if (roomName && roomCode && selectedService) {
-      setIsFormValid(true);
-    } else {
-      setIsFormValid(false);
-    }
-  }, [roomName, roomCode, selectedService]);
+  const isFormValid = Boolean(
+    roomName.trim() && roomCode.trim() && selectedService
+  );
 
   useEffect(() => {
     if (error) {
@@ -109,13 +105,9 @@ export default function CreateRoom() {
     if (!body.voteSkipping) body.voteSkippingNeeded = 0;
 
     try {
-      const response = await fetch(baseUrl + "/rooms/create", {
+      const response = await apiFetch("/rooms/create", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify(body),
-        credentials: "include",
       });
 
       if (!response.ok) {
@@ -151,6 +143,7 @@ export default function CreateRoom() {
         placeholder="Ma salle"
         value={roomName}
         onChangeText={setRoomName}
+        maxLength={ROOM_TEXT_MAX_LENGTH}
       />
       <Text style={styles.labelText}>
         Code de la salle{" "}
@@ -160,6 +153,7 @@ export default function CreateRoom() {
         placeholder="ABC123"
         value={roomCode}
         onChangeText={setRoomCode}
+        maxLength={ROOM_TEXT_MAX_LENGTH}
       />
       <Text style={styles.labelText}>
         Platform de streaming à utiliser{" "}

@@ -1,20 +1,13 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { adminSupabase } from "../server";
-import { getCurrentUser } from "../lib/auth-utils";
+import { caller } from "../lib/auth-utils";
 
+/** Which streaming services the caller has bound, never their tokens. */
 export default async function BoundServicesGET(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  const userId = await getCurrentUser(request, reply);
-  if (!userId) {
-    return reply.code(400).send({ message: "Missing userId" });
-  }
-
-  const { data, status, error } = await adminSupabase
-    .from("bound_services")
-    .select("*")
-    .eq("user_profile_id", userId);
-
-  reply.code(status).send(error ?? data);
+  const serviceIds = await request.server.store.boundServiceIds(
+    caller(request).profileId
+  );
+  return reply.send(serviceIds.map((serviceId) => ({ service_id: serviceId })));
 }

@@ -4,7 +4,7 @@ import { QueueableRemote, Remote } from "./Remote";
 import Room from "../../socketio/Room";
 import { Response } from "commons/socket.io-types";
 import { STREAMING_SERVICES, getMusicPlatform } from "../../RoomStorage";
-import { adminSupabase } from "../../server";
+import { adminSupabase } from "../../lib/clients";
 import MusicPlatform from "../MusicPlatform";
 import Spotify from "../Spotify";
 
@@ -74,7 +74,7 @@ export default class SpotifyRemote extends QueueableRemote {
         data: new SpotifyRemote(spotifyClient, musicPlatform),
         error: null,
       };
-    } catch (e) {
+    } catch {
       return {
         data: null,
         error:
@@ -124,7 +124,7 @@ export default class SpotifyRemote extends QueueableRemote {
           },
           error: null,
         };
-      } catch (e) {
+      } catch {
         return { data: null, error: "Failed to fetch current Playbackstate" };
       }
     });

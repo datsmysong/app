@@ -26,7 +26,7 @@ export default class TrackMetadata {
   async toJSON(): Promise<JSONTrack | null> {
     try {
       return await this.platform.getJsonTrack(this.id);
-    } catch (err) {
+    } catch {
       console.error(`Failed to fetch data for track ${this.id}`);
       return null;
     }

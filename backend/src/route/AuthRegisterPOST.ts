@@ -1,5 +1,5 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { adminSupabase } from "../server";
+import { adminSupabase } from "../lib/clients";
 import { createAccount } from "./AuthCallbackGET";
 
 interface BodyParams {

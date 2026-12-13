@@ -1,6 +1,6 @@
 import { Track } from "@spotify/web-api-ts-sdk";
 import { JSONTrack } from "commons/backend-types";
-import { spotify } from "../server";
+import { spotify } from "../lib/clients";
 import MusicPlatform from "./MusicPlatform";
 import { Remote } from "./remotes/Remote";
 import SpotifyRemote from "./remotes/SpotifyRemote";

@@ -1,29 +1,6 @@
-import fastifyCookie, { FastifyCookieOptions } from "@fastify/cookie";
-import fastifyCors from "@fastify/cors";
-import { SpotifyApi } from "@spotify/web-api-ts-sdk";
-import { createClient } from "@supabase/supabase-js";
-import { Database } from "commons/database-types";
-import {
-  ClientToServerEvents,
-  ServerToClientEvents,
-} from "commons/socket.io-types";
-import { config } from "dotenv";
-import { Server } from "socket.io";
-import authRoutes from "./authRoutes";
-import AuthCallbackBindSpotifyGET from "./route/AuthCallbackBindSpotifyGET";
-import AuthCallbackSoundcloudGET from "./route/AuthCallbackSoundcloudGET";
-import BoundServicesGET from "./route/BoundServicesGET";
-import RoomConfigurationUpdatePOST from "./route/RoomConfigurationUpdatePOST";
-import RoomEndGET from "./route/RoomEndGET";
-import RoomGET from "./route/RoomGET";
-import RoomIdGET from "./route/RoomIdGET";
-import RoomLeaveGET from "./route/RoomLeaveGET";
-import RoomPOST from "./route/RoomPOST";
-import StreamingServicesGET from "./route/StreamingServicesGET";
-import UnbindServicePOST from "./route/UnbindServicePOST";
-import RecentMusicsGET from "./route/RecentMusicsGET";
-import onRoomWSConnection from "./socketio/RoomIO";
 import * as Sentry from "@sentry/node";
+import { RoomJSON } from "commons/backend-types";
+import { config } from "dotenv";
 
 config({ path: ".env.local", quiet: true });
 
@@ -86,26 +63,18 @@ Sentry.init({
   },
 });
 
-// (!) This import should be done after the Sentry.init call
-import fastify from "fastify";
-
-export const server = fastify({
-  routerOptions: {
-    ignoreTrailingSlash: true,
-    ignoreDuplicateSlashes: true,
-  },
-  logger: {
-    transport: {
-      target: "pino-pretty",
-    },
-  },
-});
-
-if (!process.env.SUPABASE_URL || !process.env.SERVICE_ROLE) {
-  throw new Error(
-    "Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE environment variable"
-  );
-}
+// (!) These imports must come after the Sentry.init call
+import { buildApp } from "./app";
+import Room from "./socketio/Room";
+import onRoomWSConnection from "./socketio/RoomIO";
+import RoomStorage, { getMusicPlatform } from "./RoomStorage";
+import {
+  createAuthenticator,
+  supabaseAccountIdForToken,
+} from "./lib/auth-utils";
+import { adminSupabase } from "./lib/clients";
+import { supabaseStore } from "./lib/supabaseStore";
+import { findTrackOn } from "./lib/tracks";
 
 if (!process.env.FRONTEND_URL) {
   throw new Error(
@@ -119,12 +88,6 @@ if (
 ) {
   throw new Error(
     "Missing SOUNDCLOUD_CLIENT_ID or SOUNDCLOUD_CLIENT_SECRET environment variable"
-  );
-}
-
-if (!process.env.SPOTIFY_CLIENT_ID) {
-  throw new Error(
-    "Missing SPOTIFY_CLIENT_ID environment variable, check .env.local.example file"
   );
 }
 
@@ -147,139 +110,42 @@ if (!cookieSecret) {
   );
 }
 
-export const adminSupabase = createClient<Database>(
-  process.env.SUPABASE_URL,
-  process.env.SERVICE_ROLE
-);
+const store = supabaseStore(adminSupabase);
 
-if (!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET) {
-  throw new Error("Missing Spotify credentials");
-}
-
-export const spotify = SpotifyApi.withClientCredentials(
-  process.env.SPOTIFY_CLIENT_ID,
-  process.env.SPOTIFY_CLIENT_SECRET
-);
-server.decorate(
-  "io",
-  new Server<ClientToServerEvents, ServerToClientEvents>(server.server, {
-    cors: {
-      origin: corsOrigin(),
-      methods: ["GET", "POST"],
-      credentials: true,
+export const server = buildApp({
+  authenticate: createAuthenticator({
+    accountIdForToken: supabaseAccountIdForToken(adminSupabase),
+    profileIdForAccount: store.profileIdForAccount,
+  }),
+  store,
+  liveRooms: {
+    snapshot(roomId) {
+      const room = RoomStorage.getRoomStorage().getRoom(roomId);
+      return room ? (Room.toJSON(room) as RoomJSON) : null;
     },
-  })
-);
-server.addHook("preClose", (done) => {
-  // Fastify waits for open connections before closing. Closing socket.io's
-  // engine drops every client, whichever namespace (such as /room/<id>) it
-  // joined or left.
-  server.io.engine.close();
-  done();
-});
-server.addHook("onClose", (instance, done) => {
-  instance.io.close();
-  done();
-});
-server.register(fastifyCookie, {
-  secret: cookieSecret,
-  hook: "onRequest",
-  parseOptions: {},
-} as FastifyCookieOptions);
-
-server.register(fastifyCors, {
-  origin: corsOrigin(),
-  methods: ["GET", "PUT", "POST", "DELETE", "OPTIONS"],
-  credentials: true,
-});
-
-// timeWindow : It can be expressed in milliseconds or as a string (in the ms format)
-// https://github.com/vercel/ms
-server.register(import("@fastify/rate-limit"), {
-  max: 50,
-  timeWindow: "1 minute",
-});
-
-server.get("/health", (req, res) => {
-  res.code(200).send({ status: "ok" });
-});
-
-// Auth
-
-// This route that handles SoundCloud auth is on the root route because we are awaiting SoundCloud to change the redirection URL
-server.get("/", AuthCallbackSoundcloudGET);
-server.get("/user/bound", BoundServicesGET);
-server.register(authRoutes, { prefix: "/auth" });
-server.get("/auth/callback/bind/spotify", AuthCallbackBindSpotifyGET);
-
-server.get("/streaming-services", StreamingServicesGET);
-server.delete("/streaming-service/:uuid", UnbindServicePOST);
-
-const createRoomSchema = {
-  body: {
-    type: "object",
-    required: [
-      "name",
-      "code",
-      "service",
-      "voteSkipping",
-      "voteSkippingNeeded",
-      "maxMusicPerUser",
-      "maxMusicDuration",
-    ],
-    properties: {
-      name: { type: "string" },
-      code: { type: "string" },
-      service: { type: "string" },
-      voteSkipping: { type: "boolean" },
-      voteSkippingNeeded: { type: "number" },
-      maxMusicPerUser: { type: "number" },
-      maxMusicDuration: { type: "number" },
+    playedTracks(roomId) {
+      const room = RoomStorage.getRoomStorage().getRoom(roomId);
+      return (room?.getHistory() ?? []).map(({ url, addedBy }) => ({
+        url,
+        addedBy,
+      }));
+    },
+    close(roomId) {
+      RoomStorage.getRoomStorage().removeRoomByUuid(roomId);
     },
   },
-};
-
-server.post<{
-  Reply: {
-    message: string;
-    room: { uuid: string } | null;
-    error: object | null;
-  };
-}>("/rooms/create", { schema: createRoomSchema }, RoomPOST);
-
-server.get("/roomStorage/:id", RoomIdGET);
-
-server.get("/room/:id/leave", RoomLeaveGET);
-
-server.get("/room/:id/end", RoomEndGET);
-
-server.get("/rooms", RoomGET);
-
-server.post("/room/configuration/:id", RoomConfigurationUpdatePOST);
-
-// server.get("/track/spotify/:id", SpotifyGET);
-const getRoomSchema = {
-  params: {
-    type: "object",
-    required: ["id"],
-    properties: {
-      id: { type: "string" },
+  findTrack: findTrackOn(getMusicPlatform),
+  corsOrigins: corsOrigin(),
+  cookieSecret,
+  logger: {
+    transport: {
+      target: "pino-pretty",
     },
   },
-};
-
-server.get("/room/:id", { schema: getRoomSchema }, RoomGET);
-
-server.get("/recent-musics", RecentMusicsGET);
+});
 
 server.ready().then(() => {
   server.io.of(/^\/room\/.*$/i).on("connection", onRoomWSConnection);
 });
 
-server.listen({ port: 3000, host: "0.0.0.0" });
-
-declare module "fastify" {
-  interface FastifyInstance {
-    io: Server<ClientToServerEvents, ServerToClientEvents>;
-  }
-}
+server.listen({ port: Number(process.env.PORT) || 3000, host: "0.0.0.0" });
