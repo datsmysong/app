@@ -384,3 +384,32 @@ test("a stranger cannot tell someone else's room from no room at all", async () 
     assert.deepEqual(existing.json(), missing.json(), `${method} ${path}`);
   }
 });
+
+const newRoom = {
+  name: "Soirée",
+  code: "SOIREE",
+  service: ids.spotify,
+  voteSkipping: true,
+  voteSkippingNeeded: 70,
+  maxMusicPerUser: 5,
+  maxMusicDuration: 300,
+};
+
+test("a room's name and code fit the database", async () => {
+  const { app } = testApp();
+  const create = (payload: object) =>
+    app.inject({
+      method: "POST",
+      url: "/rooms/create",
+      headers: bearer(tokens.alice),
+      payload: { ...newRoom, ...payload },
+    });
+
+  for (const field of ["name", "code"]) {
+    assert.equal((await create({ [field]: "é".repeat(64) })).statusCode, 201, field);
+    for (const invalid of ["é".repeat(65), "", "   "]) {
+      const response = await create({ [field]: invalid });
+      assert.equal(response.statusCode, 400, `${field}: "${invalid}"`);
+    }
+  }
+});

@@ -13,6 +13,14 @@ interface CreateRoomBody {
   maxMusicDuration: number;
 }
 
+/** The database allows 1 to 64 characters; blank is no name or code at all. */
+const roomTextSchema = {
+  type: "string",
+  minLength: 1,
+  maxLength: 64,
+  pattern: "\\S",
+} as const;
+
 export const createRoomSchema = {
   body: {
     type: "object",
@@ -26,8 +34,8 @@ export const createRoomSchema = {
       "maxMusicDuration",
     ],
     properties: {
-      name: { type: "string", minLength: 1, maxLength: 100 },
-      code: { type: "string", minLength: 1, maxLength: 100 },
+      name: roomTextSchema,
+      code: roomTextSchema,
       service: { type: "string", format: "uuid" },
       voteSkipping: roomRulesSchema.voteSkipping,
       voteSkippingNeeded: roomRulesSchema.voteSkippingPercentage,
