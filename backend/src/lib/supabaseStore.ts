@@ -35,18 +35,20 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
    * added by an id that is no profile is kept, by nobody, so that one bad id
    * cannot keep the whole history from being saved.
    */
+  async function existingProfileIds(ids: string[]) {
+    if (ids.length === 0) return new Set<string>();
+    const profiles = orThrow(
+      "Reading who added the played tracks",
+      await db.from("profile").select("id").in("id", ids)
+    );
+    return new Set(profiles.map((profile) => profile.id));
+  }
+
   async function saveHistory(roomId: string, playedTracks: PlayedTrack[]) {
     const claimedIds = [
       ...new Set(playedTracks.map((track) => track.addedBy)),
     ].filter((id) => UUID.test(id));
-    const profiles =
-      claimedIds.length === 0
-        ? []
-        : orThrow(
-            "Reading who added the played tracks",
-            await db.from("profile").select("id").in("id", claimedIds)
-          );
-    const profileIds = new Set(profiles.map((profile) => profile.id));
+    const profileIds = await existingProfileIds(claimedIds);
 
     orThrow(
       "Saving the room history",

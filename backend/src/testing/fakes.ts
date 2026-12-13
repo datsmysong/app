@@ -99,11 +99,10 @@ export function fakeStore() {
   return { store, room, members, calls };
 }
 
+type FakeLiveRooms = LiveRooms & { closed: string[]; historyRead: string[] };
+
 /** Live rooms are keyed by the exact, lowercase room id. */
-export function fakeLiveRooms(): LiveRooms & {
-  closed: string[];
-  historyRead: string[];
-} {
+export function fakeLiveRooms(): FakeLiveRooms {
   const closed: string[] = [];
   const historyRead: string[] = [];
   return {
