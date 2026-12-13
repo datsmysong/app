@@ -25,7 +25,7 @@ import { HttpError, TooManyRequestsError } from "./lib/errors";
 import {
   apiHelmet,
   rejectedTokenLimit,
-  authRouteOptions,
+  signInPageOptions,
   userRateLimit,
   visitorRateLimit,
 } from "./lib/security";
@@ -125,10 +125,10 @@ function publicRoutes(app: FastifyInstance, _: unknown, done: () => void) {
 
   // Reached by browser redirects, so they authenticate with the session cookie.
   // SoundCloud only redirects to the root.
-  app.get("/", authRouteOptions, AuthCallbackSoundcloudGET);
+  app.get("/", signInPageOptions, AuthCallbackSoundcloudGET);
   app.get(
     "/auth/callback/bind/spotify",
-    authRouteOptions,
+    signInPageOptions,
     AuthCallbackBindSpotifyGET
   );
   app.register(authRoutes, { prefix: "/auth" });

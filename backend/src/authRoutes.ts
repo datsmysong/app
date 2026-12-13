@@ -1,5 +1,5 @@
 import { FastifyInstance } from "fastify";
-import { authRouteOptions } from "./lib/security";
+import { signInPageOptions, signInRouteOptions } from "./lib/security";
 import AuthCallbackGET from "./route/AuthCallbackGET";
 import AuthRedirectionGET from "./route/AuthRedirectionGET";
 import AuthRegister from "./route/AuthRegisterPOST";
@@ -10,12 +10,12 @@ export default function authRoutes(
   opts: unknown,
   done: () => void
 ) {
-  server.get("/callback", authRouteOptions, AuthCallbackGET);
-  server.get("/redirection", authRouteOptions, AuthRedirectionGET);
+  server.get("/callback", signInRouteOptions, AuthCallbackGET);
+  server.get("/redirection", signInPageOptions, AuthRedirectionGET);
   server.post(
     "/register",
     {
-      ...authRouteOptions,
+      ...signInRouteOptions,
       schema: {
         body: {
           type: "object",

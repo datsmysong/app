@@ -244,3 +244,24 @@ test("OAuth pages may run their inline script but not be framed", async () => {
   assert.match(policy, /frame-ancestors 'none'/);
   assert.equal(headers["cross-origin-opener-policy"], undefined);
 });
+
+test("sign-in routes that answer JSON or redirect allow no script", async () => {
+  const { app } = testApp();
+  for (const request of [
+    { method: "POST", url: "/auth/register", payload: {} },
+    { method: "GET", url: "/auth/callback" },
+  ] as const) {
+    const { headers } = await app.inject(request);
+    const policy = String(headers["content-security-policy"]);
+    assert.match(policy, /default-src 'none'/, request.url);
+    assert.doesNotMatch(policy, /script-src/, request.url);
+  }
+});
+
+test("every OAuth page that closes its popup may run its inline script", async () => {
+  const { app } = testApp();
+  for (const url of ["/", "/auth/callback/bind/spotify"]) {
+    const { headers } = await app.inject({ url });
+    assert.match(String(headers["content-security-policy"]), /script-src 'unsafe-inline'/, url);
+  }
+});

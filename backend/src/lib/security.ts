@@ -43,10 +43,19 @@ export const apiHelmet: FastifyHelmetOptions = {
 };
 
 /**
- * The OAuth pages run inline scripts and close or leave their popup, so they
- * allow inline code and keep their opener. They still cannot be framed.
+ * The sign-in popup and its redirects keep their opener, which the app's
+ * browser session watches.
  */
-export const authPageHelmet = {
+const signInPopupHelmet = {
+  crossOriginOpenerPolicy: false,
+} satisfies FastifyHelmetOptions;
+
+/**
+ * The OAuth pages run inline scripts and close or leave their popup, so they
+ * allow inline code. They still cannot be framed.
+ */
+const signInPageHelmet = {
+  ...signInPopupHelmet,
   contentSecurityPolicy: {
     useDefaults: false,
     directives: {
@@ -59,11 +68,16 @@ export const authPageHelmet = {
       formAction: ["'none'"],
     },
   },
-  crossOriginOpenerPolicy: false,
 } satisfies FastifyHelmetOptions;
 
-/** Route options for the sign-in and OAuth callback routes. */
-export const authRouteOptions = {
+/** Sign-in routes that answer JSON or redirect: the API's strict policy. */
+export const signInRouteOptions = {
   config: { rateLimit: signInRateLimit },
-  helmet: authPageHelmet,
+  helmet: signInPopupHelmet,
+};
+
+/** Sign-in routes that answer an HTML page with an inline script. */
+export const signInPageOptions = {
+  config: { rateLimit: signInRateLimit },
+  helmet: signInPageHelmet,
 };
