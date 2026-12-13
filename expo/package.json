@@ -64,12 +64,6 @@
     "prettier": "^3.10.2",
     "typescript": "~6.0.3"
   },
-  "overrides": {
-    "react-refresh": "~0.14.0"
-  },
-  "resolutions": {
-    "react-refresh": "~0.14.0"
-  },
   "private": true,
   "expo": {
     "install": {
