@@ -10,7 +10,7 @@ import {
   type LinkableService,
 } from "../lib/linkProviders";
 import { randomToken } from "../lib/oneTimeStore";
-import { signInRouteOptions } from "../lib/security";
+import { redirectCarryingSecret, signInRouteOptions } from "../lib/security";
 import { appDestination } from "../lib/signInDestinations";
 
 // How a link travels from its start to its binding: lib/accountLinks.ts.
@@ -112,7 +112,7 @@ export const AuthLinkCallbackGET =
       });
       const returnTo = new URL(flow.returnTo);
       returnTo.searchParams.set("link", link);
-      return reply.redirect(returnTo.href);
+      return redirectCarryingSecret(reply, returnTo.href);
     };
 
 export const linkCompleteSchema = {

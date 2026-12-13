@@ -1,5 +1,5 @@
 import type { FastifyHelmetOptions } from "@fastify/helmet";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { caller } from "./auth-utils";
 import { visitorKey } from "./clientIp";
 
@@ -55,3 +55,7 @@ export const signInRouteOptions = {
   config: { rateLimit: signInRateLimit },
   helmet: signInPopupHelmet,
 };
+
+/** Redirects to an address that carries a session or a link id, which no cache may keep. */
+export const redirectCarryingSecret = (reply: FastifyReply, url: string) =>
+  reply.header("cache-control", "private, no-store").redirect(url);

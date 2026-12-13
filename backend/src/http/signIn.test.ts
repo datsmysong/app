@@ -249,6 +249,7 @@ test("a sign-in returns its session to the web app", async (t) => {
   });
 
   assert.equal(response.statusCode, 302);
+  assert.equal(response.headers["cache-control"], "private, no-store");
   const session = supabaseSession("alice-account");
   assert.equal(
     response.headers.location,

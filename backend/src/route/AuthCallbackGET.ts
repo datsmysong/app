@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { BadRequestError } from "../lib/errors";
 import { serviceIds } from "../lib/linkProviders";
+import { redirectCarryingSecret } from "../lib/security";
 import { appDestination } from "../lib/signInDestinations";
 import createClient from "../lib/supabase";
 import {
@@ -84,7 +85,8 @@ export default async function AuthCallbackGET(
 
   const returnTo = new URL(destination.url);
   returnTo.hash = "";
-  return reply.redirect(
+  return redirectCarryingSecret(
+    reply,
     returnTo.href +
       "#tokens=" +
       encodeURIComponent(session.refresh_token) +

@@ -241,6 +241,7 @@ test("a native link binds only once its app completes it", async (t) => {
 
   assert.equal(back.statusCode, 302);
   assert.match(String(back.headers.location), /^datsmysong:\/\/\?link=[\w-]{43}$/);
+  assert.equal(back.headers["cache-control"], "private, no-store");
   assert.doesNotMatch(String(back.headers.location), /sc-access|sc-refresh/);
   assert.equal(bindings.size, 0);
 
