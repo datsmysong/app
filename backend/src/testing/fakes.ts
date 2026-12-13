@@ -1,6 +1,6 @@
 import "./env";
 import type { StreamingService } from "commons/database-types-utils";
-import { buildApp } from "../app";
+import { buildApp, type AppDependencies } from "../app";
 import type { AccountLinks } from "../lib/accountLinks";
 import type { LiveRooms } from "../lib/liveRooms";
 import { createAuthenticator, type Authenticator } from "../lib/auth-utils";
@@ -179,6 +179,7 @@ export function testApp(
     findTrack?: FindTrack;
     store?: Store;
     accountLinks?: AccountLinks;
+    logger?: AppDependencies["logger"];
   } = {}
 ) {
   const fakes = fakeStore();
@@ -202,6 +203,7 @@ export function testApp(
     corsOrigins: ["https://datsmysong.app"],
     cookieSecret: "test-cookie-secret",
     accountLinks: overrides.accountLinks,
+    logger: overrides.logger,
   });
   return { app, ...fakes, liveRooms };
 }
