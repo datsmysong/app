@@ -114,19 +114,13 @@ export const bindServiceToAccount = async (serviceName: string) => {
     Platform.OS === "web"
       ? makeRedirectUri({ path: "profile/account/integration" })
       : redirectUrl;
-  const started = await apiFetch(`/auth/link/${service}/start`, {
-    method: "POST",
-    // On web, the backend keeps the link's state in a cookie of this browser.
-    credentials: "include",
-    body: JSON.stringify({ returnTo }),
-  });
-  if (!started.ok) {
+  const url = await startLink(service, returnTo);
+  if (!url) {
     Alert.alert(
       "Impossible de lier votre compte pour le moment. Vérifiez votre connexion et réessayez."
     );
     return;
   }
-  const { url } = await started.json();
 
   if (Platform.OS === "web" && Device.osName !== "Windows") {
     // openAuthSessionAsync opens a new tab on mobile browsers, which never
@@ -138,19 +132,43 @@ export const bindServiceToAccount = async (serviceName: string) => {
   const result = await WebBrowser.openAuthSessionAsync(url, returnTo);
   if (Platform.OS !== "web" && result.type === "success") {
     const link = Linking.parse(result.url).queryParams?.link;
-    if (typeof link === "string") {
-      const completed = await apiFetch("/auth/link/complete", {
-        method: "POST",
-        body: JSON.stringify({ link }),
-      });
-      if (!completed.ok) {
-        Alert.alert(
-          "La liaison de votre compte n'a pas abouti. Touchez « Lier mon compte » pour recommencer."
-        );
-      }
+    if (typeof link === "string" && !(await completeLink(link))) {
+      Alert.alert(
+        "La liaison de votre compte n'a pas abouti. Touchez « Lier mon compte » pour recommencer."
+      );
     }
   }
   router.replace("/profile");
+};
+
+/** The provider page to open, or null when the API could not be reached or refused. */
+const startLink = async (service: string, returnTo: string) => {
+  try {
+    const response = await apiFetch(`/auth/link/${service}/start`, {
+      method: "POST",
+      // On web, the backend keeps the link's state in a cookie of this browser.
+      credentials: "include",
+      body: JSON.stringify({ returnTo }),
+    });
+    if (!response.ok) return null;
+    const { url } = await response.json();
+    return typeof url === "string" ? url : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether the API bound the account the in-app browser linked. */
+const completeLink = async (link: string) => {
+  try {
+    const response = await apiFetch("/auth/link/complete", {
+      method: "POST",
+      body: JSON.stringify({ link }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 };
 
 const getCookie = async (key: string): Promise<string | null> => {
