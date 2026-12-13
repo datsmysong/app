@@ -3,10 +3,12 @@ import { Platform } from "react-native";
 
 /**
  * A screen of the app, such as `/join/abc`, that a sign-in leads back to.
- * Only a path is accepted, never a URL, so it cannot lead out of the app.
+ * Only a path is accepted, never a URL, so it cannot lead out of the app,
+ * nor back into the sign-in screens, which a signed-in person cannot use.
  */
 export function appPath(raw: unknown): Href | null {
   if (typeof raw !== "string" || raw.length > 512) return null;
+  if (/^\/auth(?:[/?]|$)/.test(raw)) return null;
   // Any path the router can try; an unknown one shows the not-found screen.
   return /^\/(?![/\\])[\w\-.~!$&'()*+,;=:@%/?]*$/.test(raw)
     ? (raw as Href)

@@ -10,7 +10,11 @@ import Warning from "../../components/Warning";
 import Button from "../../components/ui/Button";
 import { H1 } from "../../components/ui/typography/Titles";
 import { signInWithProvider } from "../../lib/providerMethods";
-import { appPath, withReturnTo } from "../../lib/signInReturn";
+import {
+  appPath,
+  stashedReturnPath,
+  withReturnTo,
+} from "../../lib/signInReturn";
 import {
   asUnfinished,
   signInMessages,
@@ -21,7 +25,11 @@ type Pending = Parameters<typeof signInWithProvider>[0]["provider"];
 
 export default function Onboarding() {
   const params = useLocalSearchParams();
-  const returnTo = appPath(params.returnTo);
+  // A web sign-in that came back unfinished has no `returnTo` in its address,
+  // only in the tab: a retry still leads back there.
+  const [returnTo] = useState(
+    () => appPath(params.returnTo) ?? stashedReturnPath()
+  );
   // A web sign-in that could not finish comes back here with its reason.
   const [unfinished, setUnfinished] = useState<Unfinished | null>(
     asUnfinished(params.sign_in_error)
