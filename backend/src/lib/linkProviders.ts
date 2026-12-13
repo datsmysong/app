@@ -25,6 +25,17 @@ export class LinkRefusedError extends HttpError {
   }
 }
 
+/**
+ * What SpotifyRemote's calls need, and nothing more: a link signs no one in,
+ * so it skips the email the app's Spotify sign-in asks for.
+ * https://developer.spotify.com/documentation/web-api/concepts/scopes
+ */
+export const spotifyLinkScopes = [
+  "user-read-playback-state",
+  "user-modify-playback-state",
+  "user-read-currently-playing",
+].join(" ");
+
 const pkceChallenge = (verifier: string) =>
   createHash("sha256").update(verifier).digest("base64url");
 
@@ -35,7 +46,6 @@ type Provider = {
     state: string;
     codeVerifier: string;
     redirectUri: string;
-    scopes?: string;
   }): URL;
   tokenRequest(params: {
     code: string;
@@ -47,7 +57,7 @@ type Provider = {
 const providers: Record<LinkableService, Provider> = {
   spotify: {
     callbackPath: "/auth/callback/bind/spotify",
-    authorizeUrl: ({ state, codeVerifier, redirectUri, scopes }) => {
+    authorizeUrl: ({ state, codeVerifier, redirectUri }) => {
       const url = new URL("https://accounts.spotify.com/authorize");
       url.search = new URLSearchParams({
         response_type: "code",
@@ -56,7 +66,7 @@ const providers: Record<LinkableService, Provider> = {
         code_challenge_method: "S256",
         code_challenge: pkceChallenge(codeVerifier),
         state,
-        ...(scopes ? { scope: scopes } : {}),
+        scope: spotifyLinkScopes,
       }).toString();
       return url;
     },
@@ -103,7 +113,7 @@ const redirectUri = (service: LinkableService) =>
 
 export function authorizeUrl(
   service: LinkableService,
-  params: { state: string; codeVerifier: string; scopes?: string }
+  params: { state: string; codeVerifier: string }
 ): URL {
   return providers[service].authorizeUrl({
     ...params,

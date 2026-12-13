@@ -41,6 +41,7 @@ async function startLink(
     method: "POST",
     url: `/auth/link/${service}/start`,
     headers: bearer(token),
+    // Older clients sent the scopes, which the server now chooses.
     payload: { returnTo, scopes: "user-read-email streaming" },
   });
   const url = response.statusCode === 200 ? new URL(response.json().url) : null;
@@ -83,7 +84,10 @@ test("a web link keeps its state in a short-lived, signed, host-only, script-pro
   assert.equal(url?.origin + url!.pathname, "https://accounts.spotify.com/authorize");
   assert.equal(url?.searchParams.get("redirect_uri"), `${BACKEND}/auth/callback/bind/spotify`);
   assert.equal(url?.searchParams.get("code_challenge_method"), "S256");
-  assert.equal(url?.searchParams.get("scope"), "user-read-email streaming");
+  assert.equal(
+    url?.searchParams.get("scope"),
+    "user-read-playback-state user-modify-playback-state user-read-currently-playing"
+  );
   assert.ok(state.length >= 43);
   assert.ok(cookie);
   assert.equal(cookie.httpOnly, true);

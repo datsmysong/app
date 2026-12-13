@@ -29,15 +29,7 @@ export const linkStartSchema = {
   body: {
     type: "object",
     required: ["returnTo"],
-    properties: {
-      returnTo: { type: "string", maxLength: 2048 },
-      // Spotify scopes, as the app asks for them at sign-in.
-      scopes: {
-        type: "string",
-        maxLength: 1000,
-        pattern: "^[a-z-]+( [a-z-]+)*$",
-      },
-    },
+    properties: { returnTo: { type: "string", maxLength: 2048 } },
   },
 } as const;
 
@@ -47,10 +39,7 @@ export async function AuthLinkStartPOST(
   reply: FastifyReply
 ) {
   const { service } = request.params as { service: LinkableService };
-  const { returnTo, scopes } = request.body as {
-    returnTo: string;
-    scopes?: string;
-  };
+  const { returnTo } = request.body as { returnTo: string };
   const destination = appDestination(returnTo);
   if (!destination) throw new BadRequestError("This address is not the app's");
 
@@ -66,7 +55,7 @@ export async function AuthLinkStartPOST(
     },
     destination
   );
-  return { url: authorizeUrl(service, { state, codeVerifier, scopes }).href };
+  return { url: authorizeUrl(service, { state, codeVerifier }).href };
 }
 
 /** The provider's redirects back, which answer JSON or redirect. */

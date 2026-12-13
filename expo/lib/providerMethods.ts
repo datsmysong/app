@@ -11,7 +11,6 @@ import { apiFetch } from "./api";
 import { apiEndpoint } from "./apiUrl";
 import { supabase } from "./supabase";
 import Alert from "../components/Alert";
-import { getSpotifyScopes } from "../constants/Api";
 
 WebBrowser.maybeCompleteAuthSession(); // required for web only
 const redirectUrl = makeRedirectUri();
@@ -119,10 +118,7 @@ export const bindServiceToAccount = async (serviceName: string) => {
     method: "POST",
     // On web, the backend keeps the link's state in a cookie of this browser.
     credentials: "include",
-    body: JSON.stringify({
-      returnTo,
-      scopes: service === "spotify" ? getSpotifyScopes() : undefined,
-    }),
+    body: JSON.stringify({ returnTo }),
   });
   if (!started.ok) {
     Alert.alert(
