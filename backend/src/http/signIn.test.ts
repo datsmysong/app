@@ -345,26 +345,68 @@ test("a sign-in comes back through the callback the API address leads to, slashe
   }
 });
 
-test("a sign-in without its verifier trades nothing", async (t) => {
+test("a sign-in without its verifier trades nothing, and the app says it expired", async (t) => {
   const sent = supabaseTokenEndpoint(t);
   const { app } = testApp();
-  const response = await app.inject({ url: callback(FRONTEND) });
-  assert.equal(response.statusCode, 400);
+  const response = await app.inject({ url: callback(`${FRONTEND}/#old`) });
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, `${FRONTEND}/?sign_in_error=expired`);
   assert.deepEqual(sent, []);
 });
 
-test("a refused sign-in code shows no detail from Supabase", async (t) => {
+test("a refused sign-in code goes back to the app, with no detail from Supabase", async (t) => {
   fakeNetwork(t, {
     [`${SUPABASE}/auth/v1/token`]: () =>
       json({ code: "flow_state_not_found", msg: "invalid flow state, no valid flow state found" }, 404),
+  });
+  const { app, calls } = testApp();
+  const response = await app.inject({
+    url: callback("datsmysong://"),
+    cookies: { [verifierCookie]: verifier },
+  });
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, "datsmysong://?sign_in_error=expired");
+  assert.deepEqual(calls.createProfile, []);
+});
+
+test("a sign-in Supabase cannot finish on its side goes back to the app", async (t) => {
+  fakeNetwork(t, {
+    [`${SUPABASE}/auth/v1/token`]: () => json({ code: "unexpected_failure", msg: "boom" }, 500),
   });
   const { app } = testApp();
   const response = await app.inject({
     url: callback(FRONTEND),
     cookies: { [verifierCookie]: verifier },
   });
-  assert.equal(response.statusCode, 400);
-  assert.doesNotMatch(response.body, /flow state/);
+  assert.equal(response.headers.location, `${FRONTEND}/?sign_in_error=failed`);
+});
+
+test("a sign-in that comes back without a code says whether the person cancelled, and nothing else", async (t) => {
+  const sent = fakeNetwork(t, {});
+  const { app } = testApp();
+  const destination = encodeURIComponent(`${FRONTEND}/auth`);
+  for (const [query, location] of [
+    [
+      `error=access_denied&error_code=provider_error&error_description=${encodeURIComponent("<script>x</script>")}`,
+      `${FRONTEND}/auth?sign_in_error=cancelled`,
+    ],
+    ["error=server_error&error_description=Database+error", `${FRONTEND}/auth?sign_in_error=failed`],
+    ["", `${FRONTEND}/auth?sign_in_error=failed`],
+  ]) {
+    const response = await app.inject({
+      url: `/auth/callback?redirect_url=${destination}&${query}`,
+      cookies: { [verifierCookie]: verifier },
+    });
+    assert.equal(response.statusCode, 302, query);
+    assert.equal(response.headers.location, location, query);
+    const cleared = response.cookies.filter((c) => c.value === "").map((c) => c.name);
+    assert.deepEqual(cleared, [verifierCookie, verifierCookie]);
+  }
+  // Without a destination of the app's, there is nowhere to go back to.
+  const lost = await app.inject({ url: "/auth/callback?redirect_url=https://evil.example&error=access_denied" });
+  assert.equal(lost.statusCode, 400);
+  assert.equal(lost.headers.location, undefined);
+  assert.deepEqual(sent, []);
 });
 
 test("a first sign-in creates the profile, and Spotify's binds the account", async (t) => {
@@ -372,7 +414,7 @@ test("a first sign-in creates the profile, and Spotify's binds the account", asy
   const { app, calls, bindings } = testApp();
   const response = await app.inject({
     url: callback(FRONTEND),
-    cookies: { [verifierCookie]: verifier },
+    cookies: { [verifierCookie]: verifier, sign_in_provider: "spotify" },
   });
   assert.equal(response.statusCode, 302);
   assert.deepEqual(calls.createProfile, [
@@ -381,4 +423,17 @@ test("a first sign-in creates the profile, and Spotify's binds the account", asy
   const bound = bindings.get(`profile-of-new-account ${serviceIds.spotify}`);
   assert.equal(bound?.accessToken, "spotify-access");
   assert.equal(bound?.refreshToken, "spotify-refresh");
+});
+
+test("a Spotify sign-in that shares no access still signs the person in", async (t) => {
+  const session = supabaseSession("new-account", { provider: "spotify" });
+  session.provider_refresh_token = null;
+  supabaseTokenEndpoint(t, session);
+  const { app, bindings } = testApp();
+  const response = await app.inject({
+    url: callback(FRONTEND),
+    cookies: { [verifierCookie]: verifier, sign_in_provider: "spotify" },
+  });
+  assert.match(String(response.headers.location), /#tokens=/);
+  assert.equal(bindings.size, 0);
 });
