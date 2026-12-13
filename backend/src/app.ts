@@ -27,6 +27,7 @@ import { LoggableUrlController, withLoggableUrls } from "./lib/requestLogs";
 import { HttpError, TooManyRequestsError } from "./lib/errors";
 import {
   apiHelmet,
+  keepHtmlUntransformed,
   rejectedTokenLimit,
   userRateLimit,
   visitorRateLimit,
@@ -118,6 +119,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
   });
 
   app.setErrorHandler(replyWithSafeError);
+  app.addHook("onSend", keepHtmlUntransformed);
 
   // Plugins hook into each route as it is declared, so they load before any route.
   app.register(fastifyRateLimit, visitorRateLimit);

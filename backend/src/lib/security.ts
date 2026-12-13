@@ -56,6 +56,27 @@ export const signInRouteOptions = {
   helmet: signInPopupHelmet,
 };
 
+/**
+ * Proxies that rewrite HTML, like Cloudflare's Rocket Loader and Fonts, add
+ * scripts and fonts that a page's own policy then blocks, and the page stops
+ * working. `no-transform` tells every proxy to pass HTML on as it is.
+ */
+export async function keepHtmlUntransformed(
+  _request: FastifyRequest,
+  reply: FastifyReply,
+  payload: unknown
+) {
+  if (!String(reply.getHeader("content-type")).startsWith("text/html")) {
+    return payload;
+  }
+  const cacheControl = reply.getHeader("cache-control");
+  reply.header(
+    "cache-control",
+    cacheControl ? `${cacheControl}, no-transform` : "no-transform"
+  );
+  return payload;
+}
+
 /** Redirects to an address that carries a session or a link id, which no cache may keep. */
 export const redirectCarryingSecret = (reply: FastifyReply, url: string) =>
   reply.header("cache-control", "private, no-store").redirect(url);
