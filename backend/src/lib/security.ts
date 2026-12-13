@@ -81,3 +81,72 @@ export const signInPageOptions = {
   config: { rateLimit: signInRateLimit },
   helmet: signInPageHelmet,
 };
+
+/**
+ * socket.io handshakes per visitor. Fastify's hooks never see them, and each
+ * one opens a connection the server keeps until it closes or times out.
+ */
+export const socketHandshakeLimit = { max: 120, windowMs: 60_000 };
+
+/**
+ * Room joins per visitor. One connection can join many times, and each join
+ * asks the auth provider and the database who is calling.
+ */
+export const roomJoinLimit = { max: 120, windowMs: 60_000 };
+
+/**
+ * Events per socket: a burst of 30, then 5 a second. The host's own player
+ * answers about one request a second and search is debounced, so only a
+ * misbehaving client runs out, and it is disconnected.
+ */
+export const socketEventBudget = { burst: 30, perSecond: 5 };
+
+export type WindowedLimit = { max: number; windowMs: number };
+
+/**
+ * Counts hits per key in one fixed window shared by every key, so memory only
+ * holds the current window's visitors and needs no timer.
+ */
+export function fixedWindowLimiter(
+  { max, windowMs }: WindowedLimit,
+  now: () => number = Date.now
+) {
+  let windowStart = now();
+  let hits = new Map<string, number>();
+  return (key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number } => {
+    if (now() - windowStart >= windowMs) {
+      windowStart = now();
+      hits = new Map();
+    }
+    const count = (hits.get(key) ?? 0) + 1;
+    hits.set(key, count);
+    if (count <= max) return { allowed: true };
+    const retryAfterMs = windowStart + windowMs - now();
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)),
+    };
+  };
+}
+
+/**
+ * A token bucket: `take()` spends one token and says whether one was left.
+ * Tokens come back at `perSecond`, up to `burst`.
+ */
+export function tokenBucket(
+  { burst, perSecond }: { burst: number; perSecond: number },
+  now: () => number = Date.now
+) {
+  let tokens = burst;
+  let refilledAt = now();
+  return {
+    take() {
+      const elapsedSeconds = (now() - refilledAt) / 1000;
+      tokens = Math.min(burst, tokens + elapsedSeconds * perSecond);
+      refilledAt = now();
+      if (tokens < 1) return false;
+      tokens -= 1;
+      return true;
+    },
+  };
+}
