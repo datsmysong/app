@@ -3,25 +3,39 @@ import { Provider } from "@supabase/supabase-js";
 import { makeRedirectUri } from "expo-auth-session";
 import * as Device from "expo-device";
 import * as Linking from "expo-linking";
-import { router } from "expo-router";
+import { type Href, router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 
 import { apiFetch } from "./api";
 import { apiEndpoint } from "./apiUrl";
+import { stashReturnPath } from "./signInReturn";
 import { supabase } from "./supabase";
+import { asUnfinished, type Unfinished } from "./unfinished";
 import Alert from "../components/Alert";
 
 WebBrowser.maybeCompleteAuthSession(); // required for web only
 const redirectUrl = makeRedirectUri();
 
+type ProviderSignIn = { provider: Provider; scopes?: string };
+
+/** A sign-in button: the screen starts the sign-in, and shows how it ended. */
+export type ProviderButtonProps = {
+  onPress: (signIn: ProviderSignIn) => void;
+  loading: boolean;
+};
+
+/**
+ * Signs in with `provider`, then the auth layout opens `returnTo` or the
+ * home screen. Answers why the sign-in did not finish, when the app should
+ * say so; null when it did, when the page left for the provider, or when the
+ * person closed the sign-in window.
+ */
 export const signInWithProvider = async ({
   provider,
   scopes,
-}: {
-  provider: Provider;
-  scopes?: string;
-}) => {
+  returnTo,
+}: ProviderSignIn & { returnTo: Href | null }): Promise<Unfinished | null> => {
   // Get from auth manager the url to redirect the user to Spotify
   // and a cookie to verify the user later
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -34,11 +48,7 @@ export const signInWithProvider = async ({
       scopes,
     },
   });
-  if (error || !data || !data.url) {
-    console.error("error", error ? error : "No data url");
-    Alert.alert("Une erreur est survenue, impossible de contacter le serveur");
-    return;
-  }
+  if (error || !data?.url) return "failed";
 
   // Backend need verify the user, so we use it to add the cookie on the WebBrowser
   // with the route /auth/redirection, who will redirect to the Spotify auth page with the code verifier
@@ -49,7 +59,7 @@ export const signInWithProvider = async ({
   const codeVerifier: string | null = await getCookie(
     "sb-" + supabaseProjectId + "-auth-token-code-verifier"
   );
-  if (!codeVerifier) throw new Error("No codeVerifier");
+  if (!codeVerifier) return "failed";
   const urlEncodedCodeVerifier = encodeURIComponent(
     codeVerifier.replace(/"/g, "")
   );
@@ -61,39 +71,35 @@ export const signInWithProvider = async ({
     urlEncodedCodeVerifier;
 
   if (Platform.OS === "web" && Device.osName !== "Windows") {
-    // if (Platform.OS === "web" ) {
-    // Second implementation for web browser on mobile:
-    // WebBrowser.openAuthSessionAsync doesn't work on mobile web browser (bug, open new tab and not redirect to app at the end of the auth process)
-    // So we redirect the user to the backend, and the middleware will support the refresh_token retourned and allowing the session to be refreshed
+    // WebBrowser.openAuthSessionAsync opens a new tab on mobile browsers,
+    // which never comes back to the app: this tab goes to the provider and
+    // back instead, and the auth layout takes the session from the URL.
+    stashReturnPath(returnTo);
     window.location.href = urlBackendRedirection;
-    return;
+    return null;
   }
 
   const webBrowser = await WebBrowser.openAuthSessionAsync(
     urlBackendRedirection,
     redirectUrl
   );
+  if (webBrowser.type !== "success") return null;
 
-  // At end, if all is good, user come back to the app with a refresh_token to fetch new session
-  if (webBrowser.type === "success" && webBrowser.url) {
-    const tokens = webBrowser.url.split("#tokens=")[1];
-    const [refresh_token, access_token] = tokens.split(";");
-
-    const { error } = await supabase.auth.setSession({
-      access_token: decodeURIComponent(access_token),
-      refresh_token: decodeURIComponent(refresh_token),
-    });
-
-    if (!error) {
-      WebBrowser.maybeCompleteAuthSession(); // required for web only
-      router.replace("/(tabs)");
-      return;
-    }
-    Alert.alert(
-      "Une erreur est survenue, l'authentification est impossible pour le moment"
+  const tokens = webBrowser.url.split("#tokens=")[1];
+  if (!tokens) {
+    return (
+      asUnfinished(Linking.parse(webBrowser.url).queryParams?.sign_in_error) ??
+      "failed"
     );
   }
-  Alert.alert("Une erreur est survenue avec votre navigateur.");
+  const [refresh_token, access_token] = tokens.split(";");
+  const { error: sessionError } = await supabase.auth.setSession({
+    access_token: decodeURIComponent(access_token),
+    refresh_token: decodeURIComponent(refresh_token),
+  });
+  if (sessionError) return "failed";
+  WebBrowser.maybeCompleteAuthSession(); // required for web only
+  return null;
 };
 
 const linkableServices: Record<string, "spotify" | "soundcloud"> = {
@@ -101,11 +107,18 @@ const linkableServices: Record<string, "spotify" | "soundcloud"> = {
   SoundCloud: "soundcloud",
 };
 
-export const bindServiceToAccount = async (serviceName: string) => {
+/**
+ * Links `serviceName` to the signed-in account. Answers why the link did not
+ * finish when the native app learns it; the web app comes back to the
+ * integrations screen with `link_error` instead.
+ */
+export const bindServiceToAccount = async (
+  serviceName: string
+): Promise<Unfinished | null> => {
   const service = linkableServices[serviceName];
   if (!service) {
     Alert.alert("Ce service n'est pas encore disponible");
-    return;
+    return null;
   }
 
   // The web app comes back to this page; the native app gets the link back
@@ -119,19 +132,21 @@ export const bindServiceToAccount = async (serviceName: string) => {
     Alert.alert(
       "Impossible de lier votre compte pour le moment. Vérifiez votre connexion et réessayez."
     );
-    return;
+    return null;
   }
 
   if (Platform.OS === "web" && Device.osName !== "Windows") {
     // openAuthSessionAsync opens a new tab on mobile browsers, which never
     // comes back to the app: this tab goes to the provider and back instead.
     window.location.href = url;
-    return;
+    return null;
   }
 
   const result = await WebBrowser.openAuthSessionAsync(url, returnTo);
   if (Platform.OS !== "web" && result.type === "success") {
-    const link = Linking.parse(result.url).queryParams?.link;
+    const { link, link_error } = Linking.parse(result.url).queryParams ?? {};
+    const unfinished = asUnfinished(link_error);
+    if (unfinished) return unfinished;
     if (typeof link === "string" && !(await completeLink(link))) {
       Alert.alert(
         "La liaison de votre compte n'a pas abouti. Touchez « Lier mon compte » pour recommencer."
@@ -139,6 +154,7 @@ export const bindServiceToAccount = async (serviceName: string) => {
     }
   }
   router.replace("/profile");
+  return null;
 };
 
 /** The provider page to open, or null when the API could not be reached or refused. */

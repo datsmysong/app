@@ -1,4 +1,4 @@
-import { Link, router } from "expo-router";
+import { Link, router, useLocalSearchParams } from "expo-router";
 import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { StyleSheet, View } from "react-native";
@@ -8,7 +8,17 @@ import Alert from "../../components/Warning";
 import Button from "../../components/ui/Button";
 import { emailRules } from "../../constants/InputRules";
 import { AuthErrorMessage } from "../../constants/SupabaseErrorCode";
+import { appPath, withReturnTo } from "../../lib/signInReturn";
 import { supabase } from "../../lib/supabase";
+
+/** What registration says to do next, shown above the form. */
+const notices = {
+  "confirm-email":
+    "Confirmez votre compte avec le lien envoyé par email, puis connectez-vous.",
+  "account-ready": "Votre compte est prêt. Connectez-vous pour continuer.",
+};
+const asNotice = (raw: unknown) =>
+  raw === "confirm-email" || raw === "account-ready" ? raw : null;
 
 type LoginForm = {
   email: string;
@@ -16,6 +26,9 @@ type LoginForm = {
 };
 
 export default function Login() {
+  const params = useLocalSearchParams();
+  const returnTo = appPath(params.returnTo);
+  const notice = asNotice(params.notice);
   const [resendEmail, setResendEmail] = React.useState(false);
   const {
     control,
@@ -23,7 +36,7 @@ export default function Login() {
     setError,
     getValues,
     reset,
-    formState: { errors, isDirty },
+    formState: { errors, isDirty, isSubmitting },
   } = useForm<LoginForm>({
     defaultValues: {
       email: "",
@@ -53,7 +66,7 @@ export default function Login() {
         message: error.message,
       });
     }
-    router.replace("/(tabs)");
+    // Signed in: the auth layout opens `returnTo` or the home screen.
   };
 
   useEffect(() => {
@@ -73,7 +86,7 @@ export default function Login() {
         message: error.message,
       });
     }
-    router.replace("/auth/");
+    router.replace(withReturnTo("/auth", returnTo));
   };
 
   return (
@@ -84,6 +97,9 @@ export default function Login() {
       ]}
     >
       <View style={styles.form}>
+        {notice && !resendEmail && !errors.root && (
+          <Alert variant="success" label={notices[notice]} />
+        )}
         {errors.root && errors.root.message && (
           <Alert label={errors.root.message} />
         )}
@@ -118,14 +134,14 @@ export default function Login() {
         <Link href="/auth/" style={{ ...styles.text, textAlign: "right" }}>
           Mot de passe oublié ?
         </Link>
-        <Button onPress={handleSubmit(onSubmit)} block>
+        <Button onPress={handleSubmit(onSubmit)} loading={isSubmitting} block>
           Se connecter
         </Button>
         <View
           style={{ flex: 1, justifyContent: "flex-end", alignItems: "center" }}
         >
           <Link
-            href="/auth/register"
+            href={withReturnTo("/auth/register", returnTo)}
             replace
             style={{ ...styles.text, textAlign: "center" }}
           >
