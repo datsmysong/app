@@ -257,3 +257,18 @@ test("sign-in routes that answer JSON or redirect allow no script", async () => 
     assert.doesNotMatch(policy, /script-src/, request.url);
   }
 });
+
+test("no proxy may rewrite an HTML response", async () => {
+  const { app } = testApp();
+  app.get("/page", (_request, reply) => reply.type("text/html").send("<p>Page</p>"));
+  app.get("/cached-page", (_request, reply) =>
+    reply.header("cache-control", "private, no-store").type("text/html").send("<p>Page</p>")
+  );
+
+  const page = await app.inject({ url: "/page" });
+  assert.equal(page.headers["cache-control"], "no-transform");
+  const cachedPage = await app.inject({ url: "/cached-page" });
+  assert.equal(cachedPage.headers["cache-control"], "private, no-store, no-transform");
+  const json = await app.inject({ url: "/health" });
+  assert.equal(json.headers["cache-control"], undefined);
+});
