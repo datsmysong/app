@@ -29,14 +29,21 @@ export class LinkRefusedError extends HttpError {
 }
 
 /**
- * What SpotifyRemote's calls need, and nothing more: a link signs no one in,
- * so it skips the email the app's Spotify sign-in asks for.
+ * Playback is what SpotifyRemote calls today; playlists and liked tracks are
+ * asked for now so the features planned on them need no new consent. A link
+ * signs no one in, so it skips the email the app's Spotify sign-in asks for.
  * https://developer.spotify.com/documentation/web-api/concepts/scopes
  */
 export const spotifyLinkScopes = [
   "user-read-playback-state",
   "user-modify-playback-state",
   "user-read-currently-playing",
+  "playlist-read-private",
+  "playlist-read-collaborative",
+  "playlist-modify-private",
+  "playlist-modify-public",
+  "user-library-read",
+  "user-library-modify",
 ].join(" ");
 
 const pkceChallenge = (verifier: string) =>
