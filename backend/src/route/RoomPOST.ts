@@ -1,7 +1,9 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import { createRoom } from "../room";
+import { caller } from "../lib/auth-utils";
+import { ConflictError } from "../lib/errors";
+import { roomRulesSchema } from "./RoomConfigurationUpdatePOST";
 
-interface BodyParams {
+interface CreateRoomBody {
   name: string;
   code: string;
   service: string;
@@ -11,41 +13,48 @@ interface BodyParams {
   maxMusicDuration: number;
 }
 
-function extractFromRequest(req: FastifyRequest): BodyParams {
-  const bodyParams = req.body as BodyParams;
-  const name = bodyParams.name;
-  const code = bodyParams.code;
-  const voteSkipping = bodyParams.voteSkipping;
-  const voteSkippingNeeded = bodyParams.voteSkippingNeeded;
-  const maxMusicPerUser = bodyParams.maxMusicPerUser;
-  const maxMusicDuration = bodyParams.maxMusicDuration;
-  const serviceId = bodyParams.service;
-  return {
-    name,
-    code,
-    voteSkipping,
-    voteSkippingNeeded,
-    maxMusicPerUser,
-    maxMusicDuration,
-    service: serviceId,
-  };
-}
+export const createRoomSchema = {
+  body: {
+    type: "object",
+    required: [
+      "name",
+      "code",
+      "service",
+      "voteSkipping",
+      "voteSkippingNeeded",
+      "maxMusicPerUser",
+      "maxMusicDuration",
+    ],
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 100 },
+      code: { type: "string", minLength: 1, maxLength: 100 },
+      service: { type: "string", format: "uuid" },
+      voteSkipping: roomRulesSchema.voteSkipping,
+      voteSkippingNeeded: roomRulesSchema.voteSkippingPercentage,
+      maxMusicPerUser: roomRulesSchema.maxMusicPerUser,
+      maxMusicDuration: roomRulesSchema.maxMusicDuration,
+    },
+  },
+} as const;
 
 export default async function RoomPOST(
-  req: FastifyRequest,
+  request: FastifyRequest<{ Body: CreateRoomBody }>,
   reply: FastifyReply
 ) {
-  const roomOptions = extractFromRequest(req);
+  const { body } = request;
+  const result = await request.server.store.createRoom({
+    name: body.name,
+    code: body.code,
+    serviceId: body.service,
+    hostProfileId: caller(request).profileId,
+    voteSkipping: body.voteSkipping,
+    voteSkippingPercentage: body.voteSkippingNeeded,
+    maxMusicPerUser: body.maxMusicPerUser,
+    maxMusicDuration: body.maxMusicDuration,
+  });
 
-  await createRoom(
-    roomOptions.name,
-    roomOptions.code,
-    roomOptions.voteSkipping,
-    roomOptions.voteSkippingNeeded,
-    roomOptions.maxMusicPerUser,
-    roomOptions.maxMusicDuration,
-    roomOptions.service,
-    reply,
-    req
-  );
+  if (result.outcome === "code-taken")
+    throw new ConflictError("This room code is already used");
+
+  return reply.code(201).send({ data: { room_id: result.roomId } });
 }

@@ -1,22 +1,21 @@
 import { FastifyReply, FastifyRequest } from "fastify";
-import RoomStorage from "../RoomStorage";
-import Room from "../socketio/Room";
+import { caller } from "../lib/auth-utils";
+import { ForbiddenError, NotFoundError } from "../lib/errors";
+import { roleInRoom } from "../lib/roomRole";
 
-export interface QueryParams {
-  id: string;
-}
-
+/** The live queue of a room that is playing. */
 export default async function RoomIdGET(
-  req: FastifyRequest,
+  request: FastifyRequest<{ Params: { id: string } }>,
   reply: FastifyReply
 ) {
-  const { id: activeRoomId } = req.params as QueryParams;
+  const { id: roomId } = request.params;
+  const { store, liveRooms } = request.server;
 
-  const roomStorage = RoomStorage.getRoomStorage();
+  const { role } = await roleInRoom(store, roomId, caller(request).profileId);
+  if (role !== "host" && role !== "member")
+    throw new ForbiddenError("You are not in this room");
 
-  const room = roomStorage.getRoom(activeRoomId);
-  if (room === null) {
-    reply.code(404);
-  }
-  return reply.send(Room.toJSON(room));
+  const snapshot = liveRooms.snapshot(roomId);
+  if (!snapshot) throw new NotFoundError("This room is not playing");
+  return reply.send(snapshot);
 }

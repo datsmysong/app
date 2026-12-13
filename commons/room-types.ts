@@ -1,13 +1,13 @@
 import { PlayedJSONTrack } from "./backend-types";
-import { Profile, StreamingService, UserProfile } from "./database-types-utils";
+import { StreamingService } from "./database-types-utils";
 
 export type Participant = {
-  profile: Profile & {
-    userProfile?: UserProfile;
+  profile: {
+    id: string;
+    nickname: string;
+    /** Null for a profile with no account. */
+    userProfileId: string | null;
   };
-  joinedAt: string;
-  roomId: string;
-  banned: boolean;
 };
 
 export type ProcessedRoom = {

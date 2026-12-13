@@ -1,0 +1,24 @@
+import type {
+  ClientToServerEvents,
+  ServerToClientEvents,
+} from "commons/socket.io-types";
+import type { Server } from "socket.io";
+import type { Authenticator, VerifiedUser } from "./auth-utils";
+import type { LiveRooms } from "./liveRooms";
+import type { Store } from "./store";
+import type { FindTrack } from "./tracks";
+
+// What `buildApp` decorates the server and its requests with.
+declare module "fastify" {
+  interface FastifyInstance {
+    io: Server<ClientToServerEvents, ServerToClientEvents>;
+    authenticate: Authenticator;
+    store: Store;
+    liveRooms: LiveRooms;
+    findTrack: FindTrack;
+  }
+  interface FastifyRequest {
+    /** Set by `authenticateRequest`; read it with `caller(request)`. */
+    verifiedUser: VerifiedUser | null;
+  }
+}
