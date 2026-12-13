@@ -80,7 +80,8 @@ const styles = StyleSheet.create({
   },
   noImage: {
     backgroundColor: "red",
-    border: "1px solid rgb(200, 200, 200)",
+    borderWidth: 1,
+    borderColor: "rgb(200, 200, 200)",
     borderRadius: 5,
   },
 });
