@@ -56,6 +56,16 @@ function text(value: unknown) {
   return typeof value === "string" && value.length <= MAX_TEXT_LENGTH ? value : "";
 }
 
+/**
+ * A secure link, or "". Members' apps load what the host's player sends, so
+ * nothing on plain http or another scheme gets through.
+ */
+function httpsLink(value: unknown) {
+  const link = text(value);
+  if (!URL.canParse(link)) return "";
+  return new URL(link).protocol === "https:" ? link : "";
+}
+
 function isTime(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
@@ -95,14 +105,14 @@ export function playbackStateAnswer(
   const track = answer.data;
   if (
     !isRecord(track) ||
-    !text(track.url) ||
+    !httpsLink(track.url) ||
     !isTime(track.duration) ||
     !isTime(track.currentTime) ||
     typeof track.isPlaying !== "boolean"
   ) {
     return invalidAnswer;
   }
-  const url = text(track.url);
+  const url = httpsLink(track.url);
   return {
     data: {
       url,
@@ -110,7 +120,7 @@ export function playbackStateAnswer(
       title: text(track.title),
       artistsName: text(track.artistsName),
       albumName: text(track.albumName),
-      imgUrl: text(track.imgUrl),
+      imgUrl: httpsLink(track.imgUrl),
       genres: Array.isArray(track.genres)
         ? track.genres.filter((genre) => typeof genre === "string" && genre.length <= 100).slice(0, MAX_GENRES)
         : [],

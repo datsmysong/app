@@ -448,6 +448,36 @@ test("a host's malformed playback state is never broadcast", async (t) => {
   assert.equal("extra" in state.data, false);
 });
 
+test("the host's player may only send secure links on to members", async (t) => {
+  const server = await liveRoomServer({ player: "host-app" });
+  t.after(server.close);
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+  let state: Record<string, unknown> = {};
+  host.on("player:playbackStateRequest", () =>
+    host.emit("player:playbackStateRequest", {
+      error: null,
+      data: { duration: 180000, currentTime: 0, isPlaying: true, ...state },
+    } as never)
+  );
+  const read = () => room.getRemote().getPlaybackState();
+
+  state = { url: trackUrl("playing"), imgUrl: "http://tracker.example/pixel.gif" };
+  const insecureImage = await read();
+  assert.equal(insecureImage.data?.url, trackUrl("playing"));
+  assert.equal(insecureImage.data?.imgUrl, "");
+
+  for (const url of ["http://tracks.example/track/1", "javascript:alert(1)", "not a link"]) {
+    state = { url, imgUrl: "https://tracks.example/cover.jpg" };
+    assert.deepEqual(await read(), {
+      data: null,
+      error: "The host's player sent an invalid answer",
+    });
+  }
+});
+
 test("a member who left since joining can no longer change the room", async (t) => {
   const server = await liveRoomServer();
   t.after(server.close);
