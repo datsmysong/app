@@ -1,0 +1,13 @@
+# Read by Cloudflare Pages: https://developers.cloudflare.com/pages/configuration/headers/
+# HSTS is not here: the Cloudflare zone already sends it, with preload.
+# The CSP reports to Sentry without blocking until every signed-in screen has
+# been checked against it; then rename the header to Content-Security-Policy.
+# Its hashes cover Expo's hydration script and the SoundCloud bridge
+# (lib/soundcloud-widget-html.ts): `npm run check:csp` verifies them.
+/*
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'sha256-67fhrP0+BkBqmgGGXTtgiVO/9EQs3QruYNU/7fnRkI8=' 'sha256-qERjfRihlP+W6GtrA6hkITdgsqf5ljOebviXq/M8nLs=' https://w.soundcloud.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://ckalsdcwrofxvgxslwiv.supabase.co https://i.scdn.co https://*.spotifycdn.com https://*.sndcdn.com https://unsplash.it https://picsum.photos https://fastly.picsum.photos; font-src 'self'; connect-src 'self' https://ckalsdcwrofxvgxslwiv.supabase.co https://api.datsmysong.app wss://api.datsmysong.app https://o4507124937064448.ingest.de.sentry.io; frame-src data: https://w.soundcloud.com; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; report-uri https://o4507124937064448.ingest.de.sentry.io/api/4507124939620432/security/?sentry_key=7085409d423f186cbaf15178a350408f; report-to csp
+  Reporting-Endpoints: csp="https://o4507124937064448.ingest.de.sentry.io/api/4507124939620432/security/?sentry_key=7085409d423f186cbaf15178a350408f"
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
