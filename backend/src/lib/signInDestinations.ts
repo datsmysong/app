@@ -1,3 +1,4 @@
+import type { FastifyReply } from "fastify";
 import { backendUrl } from "./apiUrl";
 
 /** The app's own URL scheme, registered by the native builds. */
@@ -79,4 +80,31 @@ export function supabaseAuthorizeUrl(raw: string | undefined): URL | null {
     return null;
   }
   return url;
+}
+
+/**
+ * Why a sign-in or an account link came back unfinished. The app words each
+ * reason; nothing a provider says is passed on.
+ */
+export type Unfinished = "expired" | "cancelled" | "failed";
+
+/** What a provider's `error` parameter means, among the reasons the app knows. */
+export const declinedOrFailed = (error: string | undefined): Unfinished =>
+  error === "access_denied" ? "cancelled" : "failed";
+
+/**
+ * Sends the person back to the destination their sign-in or link started
+ * from, with the reason it did not finish under `flag`, so that they land on
+ * a screen of the app that says what happened and what to do.
+ */
+export function returnUnfinished(
+  reply: FastifyReply,
+  destination: URL,
+  flag: "sign_in_error" | "link_error",
+  reason: Unfinished
+) {
+  const url = new URL(destination);
+  url.hash = "";
+  url.searchParams.set(flag, reason);
+  return reply.redirect(url.href);
 }

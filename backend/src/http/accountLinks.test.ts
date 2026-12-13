@@ -218,29 +218,56 @@ test("a spoofed host never changes the redirect URI sent to providers", async (t
   assert.equal(new URLSearchParams(sent[0].body).get("redirect_uri"), BACKEND);
 });
 
-test("a provider's refusal shows none of its details", async (t) => {
-  providers(t, 400);
-  const { app, bindings } = testApp();
-  const { state, cookie } = await startLink(app);
-  const response = await app.inject({
-    url: `/auth/callback/bind/spotify?code=bad&state=${state}`,
-    cookies: { [LINK_COOKIE]: cookie!.value },
-  });
-  assert.equal(response.statusCode, 400);
-  assert.doesNotMatch(response.body, /invalid_grant|authorization code/);
-  assert.equal(bindings.size, 0);
+test("a provider's refusal goes back to the app, with none of its details", async (t) => {
+  for (const status of [400, 503]) {
+    providers(t, status);
+    const { app, bindings } = testApp();
+    const { state, cookie } = await startLink(app);
+    const response = await app.inject({
+      url: `/auth/callback/bind/spotify?code=bad&state=${state}`,
+      cookies: { [LINK_COOKIE]: cookie!.value },
+    });
+    assert.equal(response.statusCode, 302, String(status));
+    assert.equal(
+      response.headers.location,
+      `${FRONTEND}/profile/account/integration?link_error=failed`
+    );
+    assert.equal(bindings.size, 0);
+    t.mock.restoreAll();
+  }
 });
 
-test("declining on the provider's page goes back to the app, unlinked", async (t) => {
+test("an unreachable provider sends the person back to the app", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("fetch failed");
+  });
+  const { app } = testApp();
+  const { state } = await startLink(app, { returnTo: "datsmysong://" });
+  const response = await app.inject({ url: `/auth/callback/bind/spotify?code=c&state=${state}` });
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, "datsmysong://?link_error=failed");
+});
+
+test("declining on the provider's page goes back to the app, unlinked, saying so", async (t) => {
   const sent = providers(t);
   const { app, bindings } = testApp();
-  const { state, cookie } = await startLink(app);
+  const declined = await startLink(app);
   const response = await app.inject({
-    url: `/auth/callback/bind/spotify?error=access_denied&state=${state}`,
-    cookies: { [LINK_COOKIE]: cookie!.value },
+    url: `/auth/callback/bind/spotify?error=access_denied&error_description=${encodeURIComponent("<b>Nope</b>")}&state=${declined.state}`,
+    cookies: { [LINK_COOKIE]: declined.cookie!.value },
   });
   assert.equal(response.statusCode, 302);
-  assert.equal(response.headers.location, `${FRONTEND}/profile/account/integration`);
+  assert.equal(
+    response.headers.location,
+    `${FRONTEND}/profile/account/integration?link_error=cancelled`
+  );
+
+  // Any other reason, or none, is a failure: no provider text goes through.
+  const other = await startLink(app, { returnTo: "datsmysong://" });
+  const failed = await app.inject({
+    url: `/auth/callback/bind/spotify?error=server_error&error_description=Oops&state=${other.state}`,
+  });
+  assert.equal(failed.headers.location, "datsmysong://?link_error=failed");
   assert.equal(bindings.size, 0);
   assert.deepEqual(sent, []);
 });

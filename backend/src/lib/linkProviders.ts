@@ -12,14 +12,17 @@ export const serviceIds: Record<LinkableService, string> = {
   soundcloud: "c99631a2-f06c-4076-80c2-13428944c3a8",
 };
 
-/** The provider would not trade the code for tokens: details stay in the logs. */
+/**
+ * The provider would not trade the code for tokens, or could not be reached
+ * (`providerStatus` null): details stay in the logs.
+ */
 export class LinkRefusedError extends HttpError {
   constructor(
     service: LinkableService,
-    readonly providerStatus: number
+    readonly providerStatus: number | null
   ) {
     super(
-      providerStatus >= 500 ? 502 : 400,
+      providerStatus === null || providerStatus >= 500 ? 502 : 400,
       `${service === "spotify" ? "Spotify" : "SoundCloud"} did not accept the link, start again from the app`
     );
   }
@@ -142,7 +145,8 @@ export async function exchangeCode(
       accept: "application/json; charset=utf-8",
     },
     body: request.body,
-  });
+  }).catch(() => null);
+  if (!response) throw new LinkRefusedError(service, null);
   if (!response.ok) throw new LinkRefusedError(service, response.status);
 
   const token = (await response.json().catch(() => null)) as {
