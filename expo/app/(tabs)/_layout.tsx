@@ -24,6 +24,7 @@ function TabBarLabel(props: {
     <BigSubtitle
       style={{
         color: props.color,
+        marginTop: 15,
         fontSize: 20,
         fontFamily: props.focused ? "Outfit-Bold" : "Outfit-Medium",
       }}
