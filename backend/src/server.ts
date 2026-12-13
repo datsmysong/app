@@ -159,7 +159,10 @@ server.decorate(
   })
 );
 server.addHook("preClose", (done) => {
-  server.io.local.disconnectSockets(true);
+  // Fastify waits for open connections before closing. Closing socket.io's
+  // engine drops every client, whichever namespace (such as /room/<id>) it
+  // joined or left.
+  server.io.engine.close();
   done();
 });
 server.addHook("onClose", (instance, done) => {
