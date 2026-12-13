@@ -4,10 +4,11 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = join(import.meta.dirname, "..");
 const { SOUNDCLOUD_BRIDGE_SCRIPT } = await import(
-  join(root, "lib/soundcloud-widget-html.ts")
+  pathToFileURL(join(root, "lib/soundcloud-widget-html.ts")).href
 );
 
 const headers = readFileSync(join(root, "public/_headers"), "utf8");
