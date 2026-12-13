@@ -37,7 +37,13 @@ export function appDestination(raw: string | undefined): AppDestination | null {
   if (!url) return null;
 
   const frontend = parse(process.env.FRONTEND_URL);
-  if (frontend && url.origin === frontend.origin) return { kind: "web", url };
+  if (
+    frontend &&
+    url.protocol === frontend.protocol &&
+    url.origin === frontend.origin
+  ) {
+    return { kind: "web", url };
+  }
   if (url.protocol === APP_SCHEME) return { kind: "native", url };
 
   if (!isDevelopment()) return null;

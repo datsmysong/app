@@ -211,6 +211,9 @@ test("a sign-in never sends its session to another site", async (t) => {
     "http://localhost:8081",
     "exp://192.168.1.10:8081",
     "https://datsmysong.test.evil.example",
+    // The web app's origin, under another scheme.
+    `blob:${FRONTEND}/0b5e3f4c-1d2e-4f5a-8b9c-0d1e2f3a4b5c`,
+    "http://datsmysong.test",
     "",
   ]) {
     const response = await app.inject({
