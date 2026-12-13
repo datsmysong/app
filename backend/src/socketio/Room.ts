@@ -31,6 +31,9 @@ export type TypedSocket = Socket<
 /** About 12 hours of music: enough for a party, and `queue:update` stays small. */
 export const MAX_QUEUE_LENGTH = 200;
 
+/** About 30 hours of music: the oldest tracks played are forgotten beyond it. */
+export const MAX_HISTORY_LENGTH = 500;
+
 /** Enough for two devices and a reconnect; the oldest connection makes room. */
 export const MAX_SOCKETS_PER_PROFILE = 5;
 
@@ -55,6 +58,7 @@ const refuse = (reason: QueueAddRefusal): QueueAddResult => ({
  */
 export default class Room {
   private readonly queue: RoomJSONTrack[] = [];
+  /** The tracks the player accepted, in play order. */
   private readonly history: RoomJSONTrack[] = [];
   /** In connection order. */
   private readonly sockets = new Map<string, TypedSocket>();
@@ -209,9 +213,16 @@ export default class Room {
     if (this.queue[0] !== entry) return;
 
     if (this.provesIdle(state)) {
-      this.shiftQueue();
-      const response = await this.remote.playTrack(entry.url);
-      if (!response.error) await this.updatePlaybackState();
+      // Out of the queue first, so that nothing else hands it to the player.
+      this.takeNext();
+      const response = await this.play(entry);
+      if (response.error) {
+        // The player did not take it: it waits in the queue for its turn,
+        // and the same track cannot be added again meanwhile.
+        this.putBack(entry);
+        return;
+      }
+      await this.updatePlaybackState();
       return;
     }
     // A queueable remote only ever holds the next track, so that the others
@@ -294,10 +305,41 @@ export default class Room {
 
   /** Plays the next queued track, or asks the remote for its own next one. */
   async skip(): Promise<Response<void>> {
-    const nextTrack = this.shiftQueue();
+    const nextTrack = this.takeNext();
     if (!nextTrack) return { data: null, error: "No track to skip to" };
-    if (this.platform.isClientSide()) return this.remote.playTrack(nextTrack.url);
-    return this.remote.next();
+    if (this.platform.isClientSide()) return this.play(nextTrack);
+    // A queueable remote already holds the next track in its own queue.
+    const response = await this.remote.next();
+    if (!response.error) this.recordPlayed(nextTrack);
+    return response;
+  }
+
+  /** Takes the next track out of the queue and hands it to the player. */
+  async playNext(): Promise<Response<void>> {
+    const nextTrack = this.takeNext();
+    if (!nextTrack) return { data: null, error: "No track to play" };
+    return this.play(nextTrack);
+  }
+
+  /** Hands a track to the player, and records it as played once it took it. */
+  private async play(track: RoomJSONTrack): Promise<Response<void>> {
+    const response = await this.remote.playTrack(track.url);
+    if (!response.error) this.recordPlayed(track);
+    return response;
+  }
+
+  /** Puts a track the player refused back at the head of the queue. */
+  private putBack(track: RoomJSONTrack) {
+    if (this.queue.length >= MAX_QUEUE_LENGTH) return;
+    if (this.queue.some((queued) => queued.url === track.url)) return;
+    this.queue.unshift(track);
+    this.broadcastQueue();
+  }
+
+  /** Records a track the player took; the oldest ones go beyond the limit. */
+  recordPlayed(track: RoomJSONTrack) {
+    this.history.push(track);
+    if (this.history.length > MAX_HISTORY_LENGTH) this.history.shift();
   }
 
   getQueue(): RoomJSONTrack[] {
@@ -317,7 +359,7 @@ export default class Room {
   }
 
   getHistory(): RoomJSONTrack[] {
-    return this.history;
+    return [...this.history];
   }
 
   /**
@@ -343,12 +385,11 @@ export default class Room {
     return this.previousPlaybackState;
   }
 
-  /** Moves the next track from the queue to the history. */
-  shiftQueue() {
-    const result = this.queue.shift();
-    if (result) this.history.push(result);
+  /** Takes the next track out of the queue, without recording it as played. */
+  takeNext() {
+    const next = this.queue.shift();
     this.broadcastQueue();
-    return result;
+    return next;
   }
 
   async updatePlaybackState() {

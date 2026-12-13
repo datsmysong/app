@@ -24,6 +24,8 @@ export const trackUrl = (id: string) => `https://tracks.example/track/${id}`;
 /** Stands in for a streaming service's API: records what it was asked to do. */
 export class RecordingRemote extends QueueableRemote {
   readonly calls: string[] = [];
+  /** Set to make the player refuse tracks, like Spotify with no active device. */
+  playTrackError: string | null = null;
   playing: PlayingJSONTrack | null = {
     ...track("playing"),
     addedBy: "",
@@ -39,8 +41,10 @@ export class RecordingRemote extends QueueableRemote {
   async getPlaybackState(): Promise<Response<PlayingJSONTrack | null>> {
     return { data: this.playing, error: null };
   }
-  playTrack(id: string) {
-    return this.record(`playTrack ${id}`);
+  async playTrack(id: string): Promise<Response<void>> {
+    await this.record(`playTrack ${id}`);
+    if (this.playTrackError === null) return { data: undefined, error: null };
+    return { data: null, error: this.playTrackError };
   }
   setVolume(volume: number) {
     return this.record(`setVolume ${volume}`);

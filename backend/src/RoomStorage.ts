@@ -167,8 +167,7 @@ export default class RoomStorage implements LiveRooms {
 
     if (!newPlaybackState) {
       if (room.size() > 0 && room.getStreamingService().isClientSide()) {
-        const nextTrack = room.shiftQueue();
-        if (nextTrack) await remote.playTrack(nextTrack.url);
+        await room.playNext();
       }
       return;
     }
@@ -187,8 +186,12 @@ export default class RoomStorage implements LiveRooms {
           this.endingSoon.delete(room.id);
           if (!newPlaybackState.isPlaying) return;
 
-          const nextTrack = room.shiftQueue();
-          if (nextTrack) remote.playTrack(nextTrack.url);
+          room.playNext().catch((error: unknown) =>
+            (this.deps.log ?? console).error(
+              { err: error, roomId: room.id },
+              "Playing the room's next track failed"
+            )
+          );
         }, remainingTime)
       );
     }
@@ -204,7 +207,8 @@ export default class RoomStorage implements LiveRooms {
 
       // The player started the track it had queued: it is no longer next.
       if (nextTrack?.url === newPlaybackState.url) {
-        room.shiftQueue();
+        room.recordPlayed(nextTrack);
+        room.takeNext();
         nextTrack = room.getQueue().at(0);
       }
       if (nextTrack) await remote.addToQueue(nextTrack.url);

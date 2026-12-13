@@ -15,7 +15,7 @@ import {
 } from "../testing/sockets";
 import { roomJoinLimit, socketEventBudget, socketHandshakeLimit } from "../lib/security";
 import { MAX_PENDING_REQUESTS } from "../musicplatform/remotes/SoundCloudRemote";
-import { MAX_SOCKETS_PER_PROFILE } from "./Room";
+import { MAX_HISTORY_LENGTH, MAX_SOCKETS_PER_PROFILE } from "./Room";
 
 // Every handler failure must be caught by the server, never left unhandled.
 const unhandled: unknown[] = [];
@@ -658,5 +658,72 @@ test("a member's sockets share one event budget, and only the latest five stay",
   const host = server.client({ token: tokens.alice });
   await join(host);
   assert.equal((await search(host)).length, 1);
+});
+
+test("a track the player refuses stays queued, and is not played again", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  // Spotify with no active device: nothing plays, and no track can start.
+  server.remote.playing = null;
+  server.remote.playTrackError = "No active device";
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  const room = server.liveRooms.getRoom(ids.room);
+
+  assert.deepEqual(await add(member, trackUrl("same")), { added: true });
+  for (let index = 0; index < 5; index += 1) {
+    assert.deepEqual(await add(member, trackUrl("same")), {
+      added: false,
+      reason: "already-queued",
+    });
+  }
+  assert.deepEqual(server.remote.calls, [`playTrack ${trackUrl("same")}`]);
+  assert.deepEqual(room?.getQueue().map((track) => track.url), [trackUrl("same")]);
+  assert.deepEqual(room?.getHistory(), []);
+});
+
+test("a track goes to the history once the player takes it", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  server.remote.playing = null;
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  const room = server.liveRooms.getRoom(ids.room);
+
+  assert.deepEqual(await add(member, trackUrl("first")), { added: true });
+  assert.deepEqual(room?.getQueue(), []);
+  assert.deepEqual(room?.getHistory().map((track) => track.url), [trackUrl("first")]);
+  assert.deepEqual(server.liveRooms.playedTracks(ids.room), [
+    { url: trackUrl("first"), addedBy: ids.bob },
+  ]);
+});
+
+test("the played-tracks history keeps the latest tracks only", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  const room = server.liveRooms.getRoom(ids.room);
+  assert.ok(room);
+
+  for (let index = 0; index <= MAX_HISTORY_LENGTH; index += 1) {
+    const url = trackUrl(`t${index}`);
+    room.recordPlayed({
+      id: url,
+      url,
+      title: `Track ${index}`,
+      duration: 180_000,
+      artistsName: "Artist",
+      albumName: "Album",
+      imgUrl: "",
+      genres: [],
+      addedBy: ids.bob,
+      votes: [],
+    });
+  }
+  const history = room.getHistory();
+  assert.equal(history.length, MAX_HISTORY_LENGTH);
+  assert.equal(history[0].url, trackUrl("t1"));
+  assert.equal(history.at(-1)?.url, trackUrl(`t${MAX_HISTORY_LENGTH}`));
 });
 
