@@ -73,7 +73,7 @@ function RootLayout() {
 
 function RootLayoutNav() {
   const pathname = usePathname();
-  useEffect(forgetSessionCookies, [pathname]);
+  useEffect(() => forgetSessionCookies(pathname), [pathname]);
 
   return (
     <View

@@ -36,18 +36,27 @@ class SupabaseStorage {
 /**
  * Earlier versions also copied the session into a cookie every page script on
  * the domain could read. The API reads it no more: drop the copies left over.
- * A copy is only visible under the path it was written on, so this runs on
- * every page the app shows.
+ * Written without a path, each copy took the folder of the page it was
+ * written on, and is only visible there: so this runs for every page the app
+ * shows, `pathname`, and also expires the names supabase-js stores under,
+ * which the router may show before the address bar changes.
  */
-export function forgetSessionCookies() {
+export function forgetSessionCookies(pathname?: string) {
   if (Platform.OS !== "web" || typeof document === "undefined") return;
-  const names = document.cookie
+  const storageKey = `sb-${new URL(process.env.EXPO_PUBLIC_SUPABASE_URL ?? "http://unset").hostname.split(".")[0]}-auth-token`;
+  const visible = document.cookie
     .split(";")
     .map((cookie) => cookie.split("=")[0].trim())
     .filter((name) => name.startsWith("sb-"));
-  // Written without a path, each copy took the path of the page it was
-  // written on: any folder above this page.
-  const segments = window.location.pathname.split("/").filter(Boolean);
+  const names = new Set([
+    ...visible,
+    storageKey,
+    `${storageKey}-code-verifier`,
+    `${storageKey}-user`,
+  ]);
+  const segments = (pathname ?? window.location.pathname)
+    .split("/")
+    .filter(Boolean);
   const paths = ["/", ...segments.map((_, i) => "/" + segments.slice(0, i + 1).join("/"))];
   for (const name of names) {
     for (const path of paths) {
