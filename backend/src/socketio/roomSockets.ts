@@ -206,7 +206,9 @@ function isAwaitedAnswer(socket: TypedSocket, event: string) {
 }
 
 async function joinRoom(socket: TypedSocket, deps: RoomSocketDependencies) {
-  const budget = tokenBucket(socketEventBudget);
+  // Until the socket is in its room, nothing handles its events; then it
+  // shares its member's budget.
+  let budget = tokenBucket(socketEventBudget);
   socket.use(([event], next) => {
     if (isAwaitedAnswer(socket, event) || budget.take()) return next();
     deps.log.warn(
@@ -233,6 +235,7 @@ async function joinRoom(socket: TypedSocket, deps: RoomSocketDependencies) {
   }
 
   room.attach(socket);
+  budget = room.budgetFor(socket.data.profileId);
   socket.emit("queue:update", room.toJSON());
   const playbackState = room.getPlaybackState();
   if (playbackState !== null) {

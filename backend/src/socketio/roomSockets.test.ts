@@ -15,6 +15,7 @@ import {
 } from "../testing/sockets";
 import { roomJoinLimit, socketEventBudget, socketHandshakeLimit } from "../lib/security";
 import { MAX_PENDING_REQUESTS } from "../musicplatform/remotes/SoundCloudRemote";
+import { MAX_SOCKETS_PER_PROFILE } from "./Room";
 
 // Every handler failure must be caught by the server, never left unhandled.
 const unhandled: unknown[] = [];
@@ -626,5 +627,36 @@ test("requests waiting for the host's player are bounded, and leak no listener",
   await Promise.all(commands);
   await wait(10);
   assert.deepEqual(warnings, []);
+});
+
+test("a member's sockets share one event budget, and only the latest five stay", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const sockets = Array.from({ length: MAX_SOCKETS_PER_PROFILE + 1 }, () =>
+    server.client({ token: tokens.bob })
+  );
+  const [oldest, ...latest] = sockets;
+  await join(oldest);
+  const dropped = nextEvent(oldest, "room:error");
+  for (const socket of latest) await join(socket);
+  assert.equal(await dropped, "This room is open on too many of your devices");
+  await wait(50);
+  assert.equal(oldest.connected, false);
+  assert.ok(latest.every((socket) => socket.connected));
+
+  // Five searches a socket, all at once: the member's budget is one socket's.
+  for (const socket of latest) {
+    for (let index = 0; index < 10; index += 1) {
+      socket.emit("utils:search", `query ${index}`, () => {});
+    }
+  }
+  await wait(200);
+  assert.ok(server.platform.searches.length <= socketEventBudget.burst + 1);
+  assert.ok(latest.some((socket) => !socket.connected));
+
+  // Another member keeps their own budget.
+  const host = server.client({ token: tokens.alice });
+  await join(host);
+  assert.equal((await search(host)).length, 1);
 });
 

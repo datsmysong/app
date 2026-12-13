@@ -11,6 +11,7 @@ import type {
   ServerToClientEvents,
 } from "commons/socket.io-types";
 import type { Socket } from "socket.io";
+import { socketEventBudget, tokenBucket } from "../lib/security";
 import type MusicPlatform from "../musicplatform/MusicPlatform";
 import TrackFactory from "../musicplatform/TrackFactory";
 import { QueueableRemote, type Remote } from "../musicplatform/remotes/Remote";
@@ -29,6 +30,9 @@ export type TypedSocket = Socket<
 
 /** About 12 hours of music: enough for a party, and `queue:update` stays small. */
 export const MAX_QUEUE_LENGTH = 200;
+
+/** Enough for two devices and a reconnect; the oldest connection makes room. */
+export const MAX_SOCKETS_PER_PROFILE = 5;
 
 /** Index of the playing track in `queue:voteSkip`. */
 export const PLAYING_TRACK = -1;
@@ -54,6 +58,12 @@ export default class Room {
   private readonly history: RoomJSONTrack[] = [];
   /** In connection order. */
   private readonly sockets = new Map<string, TypedSocket>();
+  /**
+   * Each member's event budget, shared by all their sockets so that opening
+   * more of them buys nothing. Kept until the room ends, so leaving and coming
+   * back does not refill it.
+   */
+  private readonly budgets = new Map<string, ReturnType<typeof tokenBucket>>();
   private readonly trackFactory = new TrackFactory();
   private remote!: Remote;
   private votesToSkipPlayingTrack = new Set<string>();
@@ -80,10 +90,36 @@ export default class Room {
     return { data: room, error: null };
   }
 
-  /** Adds a verified socket; it leaves the room when it disconnects. */
+  /**
+   * Adds a verified socket; it leaves the room when it disconnects. A member
+   * already at `MAX_SOCKETS_PER_PROFILE` loses their oldest one.
+   */
   attach(socket: TypedSocket) {
+    const own = this.socketsOf(socket.data.profileId);
+    const excess = Math.max(0, own.length + 1 - MAX_SOCKETS_PER_PROFILE);
+    for (const oldest of own.slice(0, excess)) {
+      oldest.emit("room:error", "This room is open on too many of your devices");
+      oldest.disconnect();
+    }
     this.sockets.set(socket.id, socket);
     socket.once("disconnect", () => this.sockets.delete(socket.id));
+  }
+
+  /** In connection order. */
+  private socketsOf(profileId: string) {
+    return [...this.sockets.values()].filter(
+      (socket) => socket.data.profileId === profileId
+    );
+  }
+
+  /** How many more events `profileId` may send, across all their sockets. */
+  budgetFor(profileId: string) {
+    let budget = this.budgets.get(profileId);
+    if (!budget) {
+      budget = tokenBucket(socketEventBudget);
+      this.budgets.set(profileId, budget);
+    }
+    return budget;
   }
 
   /**

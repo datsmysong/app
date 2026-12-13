@@ -95,9 +95,9 @@ export const socketHandshakeLimit = { max: 120, windowMs: 60_000 };
 export const roomJoinLimit = { max: 120, windowMs: 60_000 };
 
 /**
- * Events per socket: a burst of 30, then 5 a second. The host's own player
- * answers about one request a second and search is debounced, so only a
- * misbehaving client runs out, and it is disconnected.
+ * Events per member of a room, across their sockets: a burst of 30, then 5 a
+ * second. Answers the server asked the host's player for are free, and search
+ * is debounced, so only a misbehaving client runs out, and it is disconnected.
  */
 export const socketEventBudget = { burst: 30, perSecond: 5 };
 
