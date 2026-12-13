@@ -72,7 +72,9 @@ export function fakeStore() {
     },
     async endRoom(...args) {
       calls.endRoom.push(args);
+      if (!room.isActive) return "already-ended";
       room.isActive = false;
+      return "ended";
     },
     async updateRoomConfiguration(...args) {
       calls.updateRoomConfiguration.push(args);

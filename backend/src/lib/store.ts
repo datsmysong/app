@@ -15,8 +15,11 @@ export interface Store {
   ): Promise<{ hasLeft: boolean; banned: boolean } | null>;
   createRoom(room: NewRoom): Promise<CreateRoomResult>;
   leaveRoom(roomId: string, profileId: string): Promise<void>;
-  /** Saves the played tracks and closes the room, freeing its code. */
-  endRoom(roomId: string, playedTracks: PlayedTrack[]): Promise<void>;
+  /** Closes the room, freeing its code, and saves the played tracks. */
+  endRoom(
+    roomId: string,
+    playedTracks: PlayedTrack[]
+  ): Promise<"ended" | "already-ended">;
   updateRoomConfiguration(
     configurationId: string,
     configuration: RoomRules

@@ -87,6 +87,9 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
           .single()
       );
 
+      const discardConfiguration = () =>
+        db.from("room_configurations").delete().eq("id", configuration.id);
+
       const created = await db
         .from("rooms")
         .insert({
@@ -98,21 +101,24 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
         })
         .select("id")
         .single();
-      if (created.error?.code === UNIQUE_VIOLATION) {
-        await db
-          .from("room_configurations")
-          .delete()
-          .eq("id", configuration.id);
-        return { outcome: "code-taken" };
+      if (created.error) {
+        await discardConfiguration();
+        if (created.error.code === UNIQUE_VIOLATION) {
+          return { outcome: "code-taken" };
+        }
+        throw new StorageError("Creating the room", created.error);
       }
-      const { id: roomId } = orThrow("Creating the room", created);
+      const roomId = created.data.id;
 
-      orThrow(
-        "Adding the host to the room",
-        await db
-          .from("room_users")
-          .insert({ room_id: roomId, profile_id: room.hostProfileId })
-      );
+      // PostgREST has no transactions: undo the room so its code stays free.
+      const host = await db
+        .from("room_users")
+        .insert({ room_id: roomId, profile_id: room.hostProfileId });
+      if (host.error) {
+        await db.from("rooms").delete().eq("id", roomId);
+        await discardConfiguration();
+        throw new StorageError("Adding the host to the room", host.error);
+      }
       return { outcome: "created", roomId };
     },
 
@@ -128,20 +134,13 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
     },
 
     async endRoom(roomId, playedTracks) {
-      if (playedTracks.length > 0) {
-        orThrow(
-          "Saving the room history",
-          await db.from("room_history").insert(
-            playedTracks.map((track, index) => ({
-              room_id: roomId,
-              music_id: track.url,
-              profile_id: track.addedBy,
-              position: index + 1,
-            }))
-          )
-        );
-      }
-      orThrow(
+      const { code } = orThrow(
+        "Reading the room code",
+        await db.from("rooms").select("code").eq("id", roomId).single()
+      );
+
+      // Claiming the room first makes a concurrent end, or a retry, a no-op.
+      const claimed = orThrow(
         "Ending the room",
         await db
           .from("rooms")
@@ -151,7 +150,29 @@ export function supabaseStore(db: SupabaseClient<Database>): Store {
             ended_at: new Date().toISOString(),
           })
           .eq("id", roomId)
+          .eq("is_active", true)
+          .select("id")
       );
+      if (claimed.length === 0) return "already-ended";
+
+      if (playedTracks.length === 0) return "ended";
+      const history = await db.from("room_history").insert(
+        playedTracks.map((track, index) => ({
+          room_id: roomId,
+          music_id: track.url,
+          profile_id: track.addedBy,
+          position: index + 1,
+        }))
+      );
+      if (history.error) {
+        // Reopen the room so the host can end it again without losing its history.
+        await db
+          .from("rooms")
+          .update({ code, is_active: true, ended_at: null })
+          .eq("id", roomId);
+        throw new StorageError("Saving the room history", history.error);
+      }
+      return "ended";
     },
 
     async updateRoomConfiguration(configurationId, rules) {

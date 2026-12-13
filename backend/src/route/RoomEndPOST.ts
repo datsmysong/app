@@ -18,7 +18,9 @@ export default async function RoomEndPOST(
   if (role !== "host") throw new ForbiddenError("Only the host can end the room");
   if (!room.isActive) throw new ConflictError("This room has already ended");
 
-  await store.endRoom(roomId, liveRooms.playedTracks(roomId));
+  const outcome = await store.endRoom(roomId, liveRooms.playedTracks(roomId));
+  if (outcome === "already-ended")
+    throw new ConflictError("This room has already ended");
   liveRooms.close(roomId);
 
   const namespace = io.of(`/room/${roomId}`);
