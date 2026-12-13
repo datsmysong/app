@@ -283,8 +283,9 @@ function registerMemberEvents(
   const { profileId } = socket.data;
 
   /**
-   * Membership is checked again before each change a member makes, so who
-   * left the room or was banned since joining cannot change it any more.
+   * Membership is checked again before each change a member makes, and each
+   * search, so who left the room or was banned since joining can no longer
+   * change it or reach its streaming service.
    */
   const stillInRoom = async () => {
     const stillThere = await roleInRoom(store, room.id, profileId).then(
@@ -330,16 +331,16 @@ function registerMemberEvents(
   });
 
   on("queue:removeLink", async (link) => {
-    if (!isLink(link)) return;
+    if (!isLink(link) || !(await stillInRoom())) return;
     const track = await room.trackWithLink(link);
-    if (!track || !(await stillInRoom())) return;
-    if (room.remove(track, socket.data)) room.broadcastQueue();
+    if (track && room.remove(track, socket.data)) room.broadcastQueue();
   });
 
   on("utils:search", async (text, reply) => {
     if (!isFunction(reply)) return;
     const query = searchText(text);
     if (query === null) return reply([]);
+    if (!(await stillInRoom())) return;
     reply(await room.getStreamingService().searchTrack(query));
   });
 }

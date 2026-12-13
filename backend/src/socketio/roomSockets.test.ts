@@ -727,3 +727,29 @@ test("the played-tracks history keeps the latest tracks only", async (t) => {
   assert.equal(history.at(-1)?.url, trackUrl(`t${MAX_HISTORY_LENGTH}`));
 });
 
+test("a member who left since joining can no longer search", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  server.members.set(ids.bob, { hasLeft: true, banned: false });
+
+  const error = nextEvent(member, "room:error");
+  member.emit("utils:search", "hello", () => assert.fail("no result expected"));
+  assert.equal(await error, "You are no longer in this room");
+  assert.deepEqual(server.platform.searches, []);
+});
+
+test("a member who left since joining cannot make the room look a link up", async (t) => {
+  const server = await liveRoomServer();
+  t.after(server.close);
+  const member = server.client({ token: tokens.bob });
+  await join(member);
+  server.members.set(ids.bob, { hasLeft: true, banned: false });
+
+  const error = nextEvent(member, "room:error");
+  member.emit("queue:removeLink", trackUrl("not-queued"));
+  assert.equal(await error, "You are no longer in this room");
+  assert.deepEqual(server.platform.lookups, []);
+});
+

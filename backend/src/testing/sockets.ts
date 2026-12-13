@@ -92,6 +92,8 @@ function track(id: string): JSONTrack {
  */
 export class FakePlatform extends MusicPlatform {
   readonly searches: string[] = [];
+  /** Links looked up in the catalog. */
+  readonly lookups: string[] = [];
   constructor(
     private readonly player: "server" | "host-app",
     readonly remote = new RecordingRemote()
@@ -99,6 +101,7 @@ export class FakePlatform extends MusicPlatform {
     super(/^https:\/\/tracks\.example\/track\/([a-z0-9-]+)$/);
   }
   async getJsonTrack(id: string) {
+    this.lookups.push(id);
     return id === "missing" ? null : track(id);
   }
   async searchTrack(text: string) {
