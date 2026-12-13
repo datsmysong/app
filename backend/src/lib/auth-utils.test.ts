@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  createClient,
+} from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   bearerToken,
@@ -86,4 +91,59 @@ test("an unreachable Supabase is a server error, not a sign-out", async () => {
     error: new AuthRetryableFetchError("fetch failed", 0),
   });
   await assert.rejects(verify("token"), AuthRetryableFetchError);
+});
+
+test("a token for a deleted user proves nobody", async () => {
+  const { verify } = supabaseAnswering({
+    user: null,
+    error: new AuthApiError("User from sub claim in JWT does not exist", 403, "user_not_found"),
+  });
+  assert.equal(await verify("token"), null);
+});
+
+test("a session signed out elsewhere proves nobody", async () => {
+  const { verify } = supabaseAnswering({
+    user: null,
+    error: new AuthSessionMissingError(),
+  });
+  assert.equal(await verify("token"), null);
+});
+
+test("a session signed out elsewhere proves nobody, through the real auth client", async () => {
+  // Supabase Auth's answer for a JWT whose session no longer exists.
+  const fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        code: "session_not_found",
+        message: "Session from session_id claim in JWT does not exist",
+      }),
+      {
+        status: 403,
+        headers: {
+          "content-type": "application/json",
+          "x-supabase-api-version": "2024-01-01",
+        },
+      }
+    )) as typeof globalThis.fetch;
+  const client = createClient("http://127.0.0.1:9", "service-role", {
+    global: { fetch },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  assert.equal(await supabaseAccountIdForToken(client)("token"), null);
+});
+
+test("Supabase refusing our own key is a server error, not a sign-out", async () => {
+  const { verify } = supabaseAnswering({
+    user: null,
+    error: new AuthApiError("Invalid API key", 401, undefined),
+  });
+  await assert.rejects(verify("token"), AuthApiError);
+});
+
+test("a Supabase that does not answer is a server error, in bounded time", async () => {
+  const client = {
+    auth: { getUser: () => new Promise(() => {}) },
+  } as unknown as SupabaseClient;
+  const verify = supabaseAccountIdForToken(client, { timeoutMs: 20 });
+  await assert.rejects(verify("token"), /did not answer within 20 ms/);
 });

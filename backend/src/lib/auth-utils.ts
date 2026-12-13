@@ -1,5 +1,6 @@
 import {
   isAuthApiError,
+  isAuthSessionMissingError,
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { FastifyReply, FastifyRequest } from "fastify";
@@ -41,26 +42,64 @@ export function createAuthenticator(provider: {
  * Asks Supabase Auth whether the token is valid. `getUser(token)` checks it
  * server-side, unlike `getSession()`, which trusts whatever the caller stored.
  */
-export function supabaseAccountIdForToken(client: SupabaseClient) {
+export function supabaseAccountIdForToken(
+  client: SupabaseClient,
+  { timeoutMs = 5000 }: { timeoutMs?: number } = {}
+) {
   return async (accessToken: string) => {
-    const { data, error } = await client.auth.getUser(accessToken);
+    const { data, error } = await withTimeout(
+      client.auth.getUser(accessToken),
+      timeoutMs
+    );
     if (data.user) return data.user.id;
     if (error && !isRejectedToken(error)) throw error;
     return null;
   };
 }
 
+class AuthProviderTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`The auth provider did not answer within ${timeoutMs} ms`);
+    this.name = "AuthProviderTimeoutError";
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new AuthProviderTimeoutError(timeoutMs)),
+      timeoutMs
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * The provider refused this token. Anything else, such as being unreachable
- * or throttling us, is a server failure: the caller may well be signed in.
+ * The codes Supabase Auth answers `GET /user` with when the token itself
+ * proves nobody: unverifiable or expired, for a deleted or banned user, or not
+ * a user's session token.
+ */
+const REJECTED_TOKEN_CODES = new Set([
+  "bad_jwt",
+  "user_not_found",
+  "user_banned",
+  "no_authorization",
+]);
+
+/**
+ * The provider refused this token. Anything else, such as being unreachable,
+ * throttling us or refusing our own service key, is a server failure: the
+ * caller may well be signed in.
  */
 function isRejectedToken(error: unknown) {
-  return (
-    isAuthApiError(error) &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 429
-  );
+  // auth-js turns `session_not_found`, a session signed out elsewhere, into this.
+  if (isAuthSessionMissingError(error)) return true;
+  return isAuthApiError(error) && REJECTED_TOKEN_CODES.has(error.code ?? "");
 }
 
 export function bearerToken(authorization: string | undefined) {
