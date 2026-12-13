@@ -143,11 +143,16 @@ export const bindServiceToAccount = async (
   }
 
   const result = await WebBrowser.openAuthSessionAsync(url, returnTo);
-  if (Platform.OS !== "web" && result.type === "success") {
+  if (result.type === "success") {
     const { link, link_error } = Linking.parse(result.url).queryParams ?? {};
     const unfinished = asUnfinished(link_error);
     if (unfinished) return unfinished;
-    if (typeof link === "string" && !(await completeLink(link))) {
+    // Only the native app gets a link to complete; the web binds at once.
+    if (
+      Platform.OS !== "web" &&
+      typeof link === "string" &&
+      !(await completeLink(link))
+    ) {
       Alert.alert(
         "La liaison de votre compte n'a pas abouti. Touchez « Lier mon compte » pour recommencer."
       );
