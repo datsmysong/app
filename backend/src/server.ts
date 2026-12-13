@@ -66,11 +66,23 @@ Sentry.init({
       response: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
     },
     httpBodies: [],
-    urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+    // `code` keeps the OAuth authorization codes the callbacks receive.
+    urlQueryParams: {
+      deny: ["forwarded", "-ip", "remote-", "via", "-user", "code"],
+    },
     genAI: { inputs: false, outputs: false },
     databaseQueryData: false,
     queues: false,
     graphQL: { document: false, variables: false },
+  },
+  // The Fastify integration puts the query string in `url.path`, which
+  // urlQueryParams does not filter.
+  beforeSendSpan: (span) => {
+    const path = span.attributes["url.path"];
+    if (typeof path === "string") {
+      span.attributes["url.path"] = path.split("?")[0];
+    }
+    return span;
   },
 });
 
