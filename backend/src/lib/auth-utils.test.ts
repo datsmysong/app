@@ -72,6 +72,14 @@ test("a token Supabase rejects proves nobody", async () => {
   assert.equal(await verify("token"), null);
 });
 
+test("a throttled Supabase is a server error, not a sign-out", async () => {
+  const { verify } = supabaseAnswering({
+    user: null,
+    error: new AuthApiError("Request rate limit reached", 429, "over_request_rate_limit"),
+  });
+  await assert.rejects(verify("token"), AuthApiError);
+});
+
 test("an unreachable Supabase is a server error, not a sign-out", async () => {
   const { verify } = supabaseAnswering({
     user: null,

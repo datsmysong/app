@@ -45,10 +45,22 @@ export function supabaseAccountIdForToken(client: SupabaseClient) {
   return async (accessToken: string) => {
     const { data, error } = await client.auth.getUser(accessToken);
     if (data.user) return data.user.id;
-    // A rejected token is the caller's problem; an unreachable auth server is ours.
-    if (error && !(isAuthApiError(error) && error.status < 500)) throw error;
+    if (error && !isRejectedToken(error)) throw error;
     return null;
   };
+}
+
+/**
+ * The provider refused this token. Anything else, such as being unreachable
+ * or throttling us, is a server failure: the caller may well be signed in.
+ */
+function isRejectedToken(error: unknown) {
+  return (
+    isAuthApiError(error) &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429
+  );
 }
 
 export function bearerToken(authorization: string | undefined) {
