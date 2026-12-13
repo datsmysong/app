@@ -79,7 +79,16 @@ const WebSocketProvider = ({
     };
     const onRoomError = (error: string) => throwError(new Error(error));
     const onConnect = () => setSocketError(null);
+    let ended = false;
+    // socket.io never reconnects a socket the server dropped: without this,
+    // the room would stay on screen, frozen.
+    const onDisconnect = (reason: Socket.DisconnectReason) => {
+      if (reason === "io server disconnect" && !ended) {
+        throwError(new Error("The server closed the room's connection"));
+      }
+    };
     const onRoomEnd = () => {
+      ended = true;
       Alert.alert(
         "Fermeture de la salle, redirection vers la liste des salles"
       );
@@ -90,6 +99,7 @@ const WebSocketProvider = ({
     socket.on("room:error", onRoomError);
     socket.on("connect", onConnect);
     socket.on("room:end", onRoomEnd);
+    socket.on("disconnect", onDisconnect);
     if (!socket.active) socket.connect();
 
     return () => {
@@ -98,6 +108,7 @@ const WebSocketProvider = ({
       socket.off("room:error", onRoomError);
       socket.off("connect", onConnect);
       socket.off("room:end", onRoomEnd);
+      socket.off("disconnect", onDisconnect);
       socket.disconnect();
     };
   }, [webSocket, throwError]);
