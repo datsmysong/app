@@ -1,9 +1,12 @@
 # syntax=docker/dockerfile:1
 
 # Base images are pinned by digest; Dependabot moves the digests.
+# Node 26.15.1 fixes CVE-2026-143945 in JSON.parse. Docker Hub publishes `node:26.15.1` only once every
+# architecture is built, so until then the images come from arm64v8/node, the same official build for the
+# server's platform. Move back to node:26 and node:26-slim once Dependabot can.
 
 # Build the backend with dev dependencies and the shared types from commons/.
-FROM node:26@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS build
+FROM arm64v8/node:26.15.1@sha256:d0a5a8e2c7e2e94fe1fea26bf949fa98e8826d6963e1eee95713efc80c902587 AS build
 WORKDIR /app
 COPY commons/ commons/
 WORKDIR /app/backend
@@ -14,12 +17,12 @@ RUN npm run build
 
 # Production dependencies only, without install scripts. commons/ is a dev dependency: the server
 # only uses its types, which the build erases.
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
+FROM arm64v8/node:26.15.1-slim@sha256:cf4a483feed3c75821f695aacae06a21fdc1fa4cddfc1371a6265b483557be2e AS deps
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM arm64v8/node:26.15.1-slim@sha256:cf4a483feed3c75821f695aacae06a21fdc1fa4cddfc1371a6265b483557be2e
 ENV NODE_ENV=production
 WORKDIR /app/backend
 COPY --from=deps /app/backend/package.json ./
