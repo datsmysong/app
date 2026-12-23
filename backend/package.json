@@ -13,16 +13,16 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
-    "@fastify/helmet": "^13.2.0",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
     "@sentry/node": "^11.27.0",
     "@spotify/web-api-ts-sdk": "^1.2.0",
     "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.120.1",
     "dotenv": "^18.0.10",
-    "fastify": "^5.12.9",
+    "fastify": "^5.12.10",
     "pino-pretty": "^13.2.0",
     "socket.io": "^4.8.4",
     "soundcloud.ts": "^0.7.4"
@@ -40,7 +40,7 @@
     "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.76.0"
   },
   "engines": {
     "node": ">=26"
