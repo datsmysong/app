@@ -17,7 +17,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "@react-native-community/slider": "5.2.1",
     "@sentry/react-native": "~8.39.0",
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.120.1",
     "commons": "file:../commons",
     "expo": "^58.0.0",
     "expo-auth-session": "~58.0.20",
@@ -62,7 +62,7 @@
     "eslint": "^9.39.5",
     "eslint-config-universe": "^16.1.2",
     "globals": "^17.15.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.3"
   },
   "private": true,
