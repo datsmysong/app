@@ -3,7 +3,7 @@
 # Base images are pinned by digest; Dependabot moves the digests.
 
 # Build the backend with dev dependencies and the shared types from commons/.
-FROM node:26@sha256:70abf790b2a5d932cc4533b4cfedf86934c15d174271d089eb6aadfda9abaa92 AS build
+FROM node:26@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS build
 WORKDIR /app
 COPY commons/ commons/
 WORKDIR /app/backend
@@ -14,12 +14,12 @@ RUN npm run build
 
 # Production dependencies only, without install scripts. commons/ is a dev dependency: the server
 # only uses its types, which the build erases.
-FROM node:26-slim@sha256:a4efc90226635fd02bc899aef20884ba9ecf4c7cd4934c4f574b354bb23cd2cd AS deps
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /app/backend
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:26-slim@sha256:a4efc90226635fd02bc899aef20884ba9ecf4c7cd4934c4f574b354bb23cd2cd
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 ENV NODE_ENV=production
 WORKDIR /app/backend
 COPY --from=deps /app/backend/package.json ./
